@@ -258,11 +258,14 @@ def parse_pi_jsonl(path: Path) -> dict:
     tool_start = {}
     tool_seconds = 0.0
     assistant_turns = 0
+    turn_starts = 0
     retries = compactions = malformed = 0
     finish_reasons = []
     for event in events:
         typ = event.get("type")
-        if typ == "message_update":
+        if typ == "turn_start":
+            turn_starts += 1
+        elif typ == "message_update":
             update = event.get("assistantMessageEvent", {})
             if first_generated is None and update.get("type") in {"text_delta", "thinking_delta", "toolcall_delta"}:
                 first_generated = event.get("_elapsed")
@@ -303,7 +306,7 @@ def parse_pi_jsonl(path: Path) -> dict:
             if isinstance(value, int | float):
                 totals[key] += value
     return {"events": len(events), "final_text": final_text, "usage": totals, "usage_responses": len(usages),
-            "assistant_turns": assistant_turns, "first_generated_elapsed": first_generated, "first_tool_elapsed": first_tool,
+            "assistant_turns": assistant_turns, "turn_starts": turn_starts, "first_generated_elapsed": first_generated, "first_tool_elapsed": first_tool,
             "tool_seconds": round(tool_seconds, 3), "retries": retries, "compactions": compactions,
             "finish_reasons": finish_reasons, "malformed_events": malformed}
 
@@ -343,7 +346,7 @@ def run_pi(role: str, worker: int, cwd: Path, prompt: str, outdir: Path, timeout
                 break
             try:
                 parsed = parse_pi_jsonl(stdout_path)
-                if parsed["assistant_turns"] > turn_limit:
+                if max(parsed["assistant_turns"], parsed.get("turn_starts", 0)) > turn_limit:
                     turn_exceeded = True
                     break
             except Exception:
