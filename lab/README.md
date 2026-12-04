@@ -30,7 +30,7 @@ printf 'mechanic\t%s\t%s\n' /path/to/b "Fix the off-by-one in bar()." >> jobs.ts
 lab/bin/lab pool jobs.tsv --concurrency 2
 ```
 
-The pool does not verify answers. Check them yourself.
+The pool does not verify answers. Check them yourself. Ctrl-C stops the running agents and leaves the server up.
 
 ## Rebuild from nothing
 

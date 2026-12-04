@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 export PI_CODING_AGENT_DIR="$ROOT/pi-agents/w1"
 export PI_OFFLINE=1 PI_TELEMETRY=0
 exec "$HOME/.local/bin/pi" --session-dir "$ROOT/sessions/manual-scout" --mode text --print --offline --no-extensions --no-mcp --no-skills --no-context-files --no-approve --provider omlx-qwen4-local --model Qwen4-35B-A3B-oQ4e-mtp --thinking low --tools read,grep,find,ls --append-system-prompt 'You are a scout: read-only inventory and evidence gathering. Never edit, write, run shell commands, or commit. Inspect the repository and return a precise answer grounded in exact file paths and symbols. Keep scope fixed.' "$@"

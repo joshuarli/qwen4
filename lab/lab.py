@@ -16,6 +16,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from grading import Grader, patch_text, snapshot
@@ -44,9 +46,37 @@ LONGCTX_CHARS = 104_000
 MIN_BATTERY_PERCENT = 20
 
 
+CANCEL = threading.Event()
+
+
+class Cancelled(Exception):
+    pass
+
+
+class UsageError(ValueError):
+    pass
+
+
+def interrupt(signum: int, frame: object) -> None:
+    if CANCEL.is_set():
+        die_by(signum)
+    CANCEL.set()
+    raise KeyboardInterrupt(signum)
+
+
+def die_by(signum: int) -> None:
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
 def write_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    partial = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}")
+    try:
+        partial.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def read_json(path: Path):
@@ -269,9 +299,11 @@ def parse_pi_jsonl(path: Path) -> dict:
     events = []
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
-            events.append(json.loads(line))
+            event = json.loads(line)
         except json.JSONDecodeError:
-            pass
+            continue
+        if isinstance(event, dict):
+            events.append(event)
     final_text = ""
     usages = []
     first_generated = None
@@ -332,7 +364,23 @@ def parse_pi_jsonl(path: Path) -> dict:
             "finish_reasons": finish_reasons, "malformed_events": malformed}
 
 
+def stop_process_group(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(5)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+
+
 def run_pi(role: str, worker: int, cwd: Path, prompt: str, outdir: Path, timeout_s: int = 480, turn_limit: int = 20) -> dict:
+    if CANCEL.is_set():
+        raise Cancelled
     outdir.mkdir(parents=True, exist_ok=True)
     session_dir = outdir / "session"
     cmd = pi_command(role, worker, session_dir, prompt)
@@ -360,32 +408,21 @@ def run_pi(role: str, worker: int, cwd: Path, prompt: str, outdir: Path, timeout
                 stdout.flush()
         reader = threading.Thread(target=drain, daemon=True)
         reader.start()
-        while proc.poll() is None:
-            elapsed = time.monotonic() - start
-            if elapsed > timeout_s:
-                timed_out = True
-                break
-            try:
+        try:
+            while proc.poll() is None and not CANCEL.is_set():
+                if time.monotonic() - start > timeout_s:
+                    timed_out = True
+                    break
                 parsed = parse_pi_jsonl(stdout_path)
-                if max(parsed["assistant_turns"], parsed.get("turn_starts", 0)) > turn_limit:
+                if max(parsed["assistant_turns"], parsed["turn_starts"]) > turn_limit:
                     turn_exceeded = True
                     break
-            except Exception:
-                pass
-            time.sleep(0.5)
-        if timed_out or turn_exceeded:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
-        else:
-            proc.wait()
-        reader.join(5)
+                CANCEL.wait(0.5)
+        finally:
+            stop_process_group(proc)
+            reader.join(5)
+    if CANCEL.is_set():
+        raise Cancelled
     elapsed = time.monotonic() - start
     parsed = parse_pi_jsonl(stdout_path)
     parsed.update({"returncode": proc.returncode, "elapsed": elapsed, "timed_out": timed_out, "turn_exceeded": turn_exceeded})
@@ -543,8 +580,14 @@ def run_condition(concurrency: int, repetition: int, run_id: str, require_server
         work.put(attempt)
     results = {}
     results_lock = threading.Lock()
+    failures: list[Exception] = []
     def worker(index: int):
-        while True:
+        try:
+            drain_queue(index)
+        except Exception as exc:
+            failures.append(exc)
+    def drain_queue(index: int):
+        while not failures:
             try:
                 attempt = work.get_nowait()
             except queue.Empty:
@@ -561,19 +604,26 @@ def run_condition(concurrency: int, repetition: int, run_id: str, require_server
             work.task_done()
     threads = [threading.Thread(target=worker, args=(i + 1,), daemon=True) for i in range(concurrency)]
     first_dispatch = time.monotonic()
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    agent_end = time.monotonic()
-    evaluations = {}
-    for attempt in attempts:
-        task = attempt["task"]
-        result = results[task["id"]]
-        evaluations[task["id"]] = evaluate_task(task, attempt["cwd"], result["pi"], attempt["outdir"] / "evaluation")
-    end_batch = time.monotonic()
-    stop_monitor.set()
-    monitor_thread.join(2)
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        if failures:
+            raise RuntimeError(f"condition is incomplete: {failures[0]}") from failures[0]
+        agent_end = time.monotonic()
+        evaluations = {}
+        for attempt in attempts:
+            task = attempt["task"]
+            result = results[task["id"]]
+            evaluations[task["id"]] = evaluate_task(task, attempt["cwd"], result["pi"], attempt["outdir"] / "evaluation")
+        end_batch = time.monotonic()
+    finally:
+        for thread in threads:
+            if thread.ident is not None:
+                thread.join(15)
+        stop_monitor.set()
+        monitor_thread.join(15)
     accepted = sum(1 for value in evaluations.values() if value.get("accepted"))
     elapsed = end_batch - first_dispatch
     summary = {"run_id": run_id, "repetition": repetition, "concurrency": concurrency, "wall_start": wall_start,
@@ -646,12 +696,16 @@ def cmd_benchmark(args) -> int:
 
 def read_jobs(path: Path) -> list[tuple[str, Path, str]]:
     jobs = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise UsageError(f"cannot read jobs file {path}: {exc}") from exc
+    for number, line in enumerate(lines, 1):
         if not line.strip() or line.startswith("#"):
             continue
         fields = line.split("\t", 2)
         if len(fields) != 3 or fields[0] not in ("scout", "mechanic") or not Path(fields[1]).is_dir():
-            raise SystemExit(f"{path}:{number}: expected role<TAB>existing directory<TAB>prompt, role scout or mechanic")
+            raise UsageError(f"{path}:{number}: expected role<TAB>existing directory<TAB>prompt, role scout or mechanic")
         jobs.append((fields[0], Path(fields[1]).resolve(), fields[2]))
     return jobs
 
@@ -838,10 +892,12 @@ def chat_request(messages: list[dict], label: str, timeout: int = 600) -> dict:
 
 
 def longctx_lane(context: str, index: int) -> list[dict]:
+    if CANCEL.is_set():
+        raise Cancelled
     messages = [{"role": "system", "content": "You are a precise coding assistant."},
                 {"role": "user", "content": "Read this source. Name its three most central functions or classes in at most 100 words.\n" + context}]
     first = chat_request(messages, f"lane{index + 1}-fresh")
-    if not first["ok"]:
+    if not first["ok"] or CANCEL.is_set():
         return [first]
     messages += [{"role": "assistant", "content": first["text"]},
                  {"role": "user", "content": "For the first symbol you named, describe one failure it handles, in at most 80 words."}]
@@ -887,41 +943,83 @@ def cmd_host(args) -> int:
     return 0
 
 
+@dataclass(frozen=True)
+class Command:
+    name: str
+    run: Callable[[argparse.Namespace], int]
+    help: str
+    example: str
+    options: tuple[tuple[str, dict], ...] = ()
+
+
+def option(flag: str, **settings: object) -> tuple[str, dict]:
+    return flag, settings
+
+
+CONCURRENCY = option("--concurrency", type=int, choices=[1, 2, 4], required=True, help="parallel lanes")
+MTP = option("--mtp", choices=["on", "off"], default="off", help="multi-token prediction (default: off)")
+
+
+def context_option(default: int) -> tuple[str, dict]:
+    return option("--context", type=int, default=default, help=f"tokens per request (default: {default})")
+
+
+COMMANDS = (
+    Command("setup", cmd_setup, "record the host, prepare tasks and write configs", "lab setup"),
+    Command("start", cmd_start, "start the shared oMLX server", "lab start --wait 600",
+            (MTP, option("--wait", type=int, default=120, help="seconds to wait for readiness (default: 120)"), context_option(DEFAULT_CONTEXT))),
+    Command("status", cmd_status, "show the server process and models", "lab status"),
+    Command("stop", cmd_stop, "stop the server", "lab stop"),
+    Command("models", cmd_models_probe, "list models from the running server", "lab models"),
+    Command("host", cmd_host, "record host facts", "lab host"),
+    Command("prepare-tasks", cmd_prepare_tasks, "write the task manifest and base snapshot", "lab prepare-tasks"),
+    Command("probe", cmd_probe, "check scout and mechanic tool calls end to end", "lab probe"),
+    Command("benchmark", cmd_benchmark, "run the eight frozen tasks at one concurrency",
+            "lab benchmark --concurrency 2 --repetition 1 --run-id mine",
+            (CONCURRENCY, option("--repetition", type=int, choices=[1, 2], required=True, help="task order"),
+             option("--run-id", default="primary", help="results directory name (default: primary)"), context_option(DEFAULT_CONTEXT), MTP)),
+    Command("longctx", cmd_longctx, "long-context serving stress probe", "lab longctx --concurrency 2",
+            (CONCURRENCY, MTP, context_option(49152))),
+    Command("analyze", cmd_analyze, "summarize results, one section per run id", "lab analyze"),
+    Command("pool", cmd_pool, "run scout and mechanic jobs; mechanics edit their directory in place", "lab pool jobs.tsv --concurrency 2",
+            (option("jobs", help="file of role<TAB>directory<TAB>prompt lines"),
+             option("--concurrency", type=int, choices=[1, 2, 4], default=2, help="parallel lanes (default: 2)"),
+             option("--timeout", type=int, default=480, help="seconds per job (default: 480)"))),
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    examples = "\n".join(f"  {command.example}" for command in COMMANDS)
+    parser = argparse.ArgumentParser(
+        prog="lab", description="Local Qwen4 scout and mechanic lanes", formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=f"examples:\n{examples}\n\nCtrl-C stops running agents and keeps finished results; a second Ctrl-C forces exit.\n"
+               "The server keeps running until `lab stop`. Exit status: 0 success, 1 failure, 2 usage error.")
+    sub = parser.add_subparsers(dest="command")
+    for command in COMMANDS:
+        child = sub.add_parser(command.name, help=command.help, description=command.help,
+                               formatter_class=argparse.RawDescriptionHelpFormatter, epilog=f"example:\n  {command.example}")
+        for flag, settings in command.options:
+            child.add_argument(flag, **settings)
+        child.set_defaults(fn=command.run)
+    return parser
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Qwen4 Pi local concurrency experiment")
-    sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("start")
-    p.add_argument("--mtp", choices=["on", "off"], default="off")
-    p.add_argument("--wait", type=int, default=120)
-    p.add_argument("--context", type=int, default=DEFAULT_CONTEXT)
-    p.set_defaults(fn=cmd_start)
-    sub.add_parser("setup").set_defaults(fn=cmd_setup)
-    sub.add_parser("status").set_defaults(fn=cmd_status)
-    sub.add_parser("stop").set_defaults(fn=cmd_stop)
-    sub.add_parser("models").set_defaults(fn=cmd_models_probe)
-    sub.add_parser("host").set_defaults(fn=cmd_host)
-    sub.add_parser("prepare-tasks").set_defaults(fn=cmd_prepare_tasks)
-    sub.add_parser("probe").set_defaults(fn=cmd_probe)
-    sub.add_parser("analyze").set_defaults(fn=cmd_analyze)
-    p = sub.add_parser("pool", help="run scout/mechanic jobs on the local server; mechanics edit their directory in place")
-    p.add_argument("jobs", help="file of role<TAB>directory<TAB>prompt lines")
-    p.add_argument("--concurrency", type=int, choices=[1, 2, 4], default=2)
-    p.add_argument("--timeout", type=int, default=480, help="seconds per job")
-    p.set_defaults(fn=cmd_pool)
-    p = sub.add_parser("longctx")
-    p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
-    p.add_argument("--mtp", choices=["on", "off"], default="off")
-    p.add_argument("--context", type=int, default=49152)
-    p.set_defaults(fn=cmd_longctx)
-    p = sub.add_parser("benchmark")
-    p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
-    p.add_argument("--repetition", type=int, choices=[1, 2], required=True)
-    p.add_argument("--run-id", default="primary")
-    p.add_argument("--context", type=int, default=DEFAULT_CONTEXT)
-    p.add_argument("--mtp", choices=["on", "off"], default="off")
-    p.set_defaults(fn=cmd_benchmark)
+    parser = build_parser()
     args = parser.parse_args()
-    return args.fn(args)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    signal.signal(signal.SIGINT, interrupt)
+    signal.signal(signal.SIGTERM, interrupt)
+    try:
+        return args.fn(args)
+    except UsageError as exc:
+        parser.error(f"{args.command}: {exc} (see lab {args.command} -h)")
+    except KeyboardInterrupt as stop:
+        print("lab: interrupted; finished results are kept and the server is left running (lab stop)", file=sys.stderr, flush=True)
+        die_by(stop.args[0] if stop.args else signal.SIGINT)
+    return 1
 
 
 if __name__ == "__main__":
