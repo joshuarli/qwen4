@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 from grading import Grader, patch_text, snapshot
-from telemetry import inference_intervals, memory_summary, overlap_seconds
+from telemetry import battery_percent, inference_intervals, memory_summary, overlap_seconds
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
@@ -41,6 +41,7 @@ DEFAULT_CONTEXT = 32768
 WORKSPACES = WORK / "workspaces"
 CORPUS = WORK / "src" / "omlx" / "omlx"
 LONGCTX_CHARS = 104_000
+MIN_BATTERY_PERCENT = 20
 
 
 def write_json(path: Path, value) -> None:
@@ -476,6 +477,17 @@ def evaluate_task(task: dict, cwd: Path, pi_result: dict, outdir: Path) -> dict:
     return grader().mechanic(task["id"], cwd, defective, outdir)
 
 
+def server_log_size() -> int:
+    log = RUN / "server.log"
+    return log.stat().st_size if log.exists() else 0
+
+
+def save_server_log(outdir: Path, offset: int) -> None:
+    with (RUN / "server.log").open("rb") as stream:
+        stream.seek(offset)
+        (outdir / "server.log").write_bytes(stream.read())
+
+
 def monitor_system(stop: threading.Event, path: Path, interval: float = 5.0) -> None:
     with path.open("w", encoding="utf-8") as stream:
         while not stop.is_set():
@@ -484,6 +496,7 @@ def monitor_system(stop: threading.Event, path: Path, interval: float = 5.0) -> 
                 "vm_stat": ["vm_stat"], "swap": ["/usr/sbin/sysctl", "vm.swapusage"],
                 "pressure_level": ["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
                 "load": ["/usr/sbin/sysctl", "-n", "vm.loadavg"], "thermal": ["pmset", "-g", "therm"],
+                "battery": ["pmset", "-g", "batt"],
             }.items():
                 try:
                     record[name] = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3).stdout.strip()
@@ -584,6 +597,9 @@ def measurement_preflight() -> dict:
         power = subprocess.run(["pmset", "-g", "batt"], text=True, stdout=subprocess.PIPE, timeout=5).stdout
         result["checks"]["ac_power"] = "AC Power" in power or "AC attached" in power
         result["power"] = power.strip()
+        result["adapter"] = subprocess.run(["pmset", "-g", "ac"], text=True, stdout=subprocess.PIPE, timeout=5).stdout.strip()
+        percent = battery_percent(power)
+        result["checks"]["battery_reserve"] = percent is None or percent >= MIN_BATTERY_PERCENT
     except Exception as exc:
         result["checks"]["ac_power"] = False
         result["power_error"] = str(exc)
@@ -604,22 +620,64 @@ def measurement_preflight() -> dict:
 def cmd_benchmark(args) -> int:
     write_pi_agents(workers=4, context=args.context)
     register_task_plugin()
+    log_offset = server_log_size()
     status = restart_with_empty_cache(args.mtp, args.context)
     if status:
         return status
     preflight = measurement_preflight()
-    write_json(ROOT / "evidence" / f"preflight-c{args.concurrency}-r{args.repetition}.json", preflight)
+    label = f"{args.run_id}-c{args.concurrency}-r{args.repetition}"
+    write_json(ROOT / "evidence" / f"preflight-{label}.json", preflight)
     if not preflight["ok"]:
         print(json.dumps(preflight, indent=2), file=sys.stderr)
         return 2
     warm = warm_server()
-    write_json(ROOT / "evidence" / f"warm-c{args.concurrency}-r{args.repetition}.json", warm)
+    write_json(ROOT / "evidence" / f"warm-{label}.json", warm)
     if not warm.get("ok"):
         print(json.dumps(warm, indent=2), file=sys.stderr)
         return 2
     summary = run_condition(args.concurrency, args.repetition, args.run_id)
+    save_server_log(RESULTS / args.run_id / f"rep{args.repetition}" / f"c{args.concurrency}", log_offset)
     print(json.dumps({k: summary[k] for k in ("accepted", "tasks", "verified_tasks_per_hour", "batch_elapsed_seconds", "agent_loop_elapsed_seconds")}, indent=2))
     return 0
+
+
+def read_jobs(path: Path) -> list[tuple[str, Path, str]]:
+    jobs = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split("\t", 2)
+        if len(fields) != 3 or fields[0] not in ("scout", "mechanic") or not Path(fields[1]).is_dir():
+            raise SystemExit(f"{path}:{number}: expected role<TAB>existing directory<TAB>prompt, role scout or mechanic")
+        jobs.append((fields[0], Path(fields[1]).resolve(), fields[2]))
+    return jobs
+
+
+def cmd_pool(args) -> int:
+    jobs = read_jobs(Path(args.jobs))
+    if not server_pid():
+        raise SystemExit("server is not running; run: lab/bin/lab start --wait 600")
+    write_pi_agents(workers=args.concurrency)
+    outdir = ROOT / "sessions" / f"pool-{int(time.time())}"
+    free = queue.Queue()
+    for worker in range(1, args.concurrency + 1):
+        free.put(worker)
+
+    def run(numbered: tuple[int, tuple[str, Path, str]]) -> bool:
+        number, (role, cwd, prompt) = numbered
+        worker = free.get()
+        try:
+            result = run_pi(role, worker, cwd, prompt, outdir / f"job{number}-{role}", timeout_s=args.timeout)
+        finally:
+            free.put(worker)
+        done = result["returncode"] == 0 and not result["timed_out"] and not result["turn_exceeded"]
+        print(f"== job {number} {role} {cwd}: {'finished' if done else 'FAILED'} in {result['elapsed']:.0f}s\n{result['final_text']}", flush=True)
+        return done
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as pool:
+        finished = list(pool.map(run, enumerate(jobs, 1)))
+    print(f"{sum(finished)}/{len(finished)} finished (unverified); logs in {outdir}")
+    return 0 if all(finished) else 1
 
 
 def cmd_probe(args) -> int:
@@ -653,31 +711,7 @@ def median(values: list[float]) -> float | None:
     return statistics.median(values) if values else None
 
 
-def cmd_analyze(args) -> int:
-    rows = []
-    summaries = []
-    for path in sorted(RESULTS.glob("*/rep*/c*/results.json")):
-        summary = read_json(path)
-        summaries.append(summary)
-        intervals = [i for a in summary["attempts"].values()
-                     for i in inference_intervals(Path(a["outdir"]) / "pi.jsonl", a["pi"]["dispatch_offset"])]
-        summary["inference_overlap_seconds"] = overlap_seconds(intervals)
-        summary["memory"] = memory_summary(path.parent / "monitor.jsonl")
-        for task_id, attempt in sorted(summary["attempts"].items()):
-            pi = attempt["pi"]
-            evaluation = summary["evaluations"].get(task_id, {})
-            rows.append({
-                "run_id": summary["run_id"], "repetition": summary["repetition"], "concurrency": summary["concurrency"],
-                "task": task_id, "role": attempt["task"]["role"], "accepted": evaluation.get("accepted", False),
-                "queue_wait": pi.get("dispatch_offset"), "first_generated": pi.get("first_generated_elapsed"),
-                "first_tool": pi.get("first_tool_elapsed"), "tool_seconds": pi.get("tool_seconds"),
-                "reasoning_tokens": pi.get("usage", {}).get("reasoning"),
-                "elapsed": pi.get("elapsed"), "timed_out": pi.get("timed_out"), "turn_exceeded": pi.get("turn_exceeded"),
-                "assistant_turns": pi.get("assistant_turns"), "input_tokens": pi.get("usage", {}).get("input"),
-                "output_tokens": pi.get("usage", {}).get("output"), "cache_read_tokens": pi.get("usage", {}).get("cacheRead"),
-                "retries": pi.get("retries"), "compactions": pi.get("compactions"), "returncode": pi.get("returncode"),
-                "verified_tasks_per_hour": summary["verified_tasks_per_hour"], "batch_elapsed_seconds": summary["batch_elapsed_seconds"],
-            })
+def summarize_conditions(summaries: list[dict], rows: list[dict]) -> dict:
     by_condition = {}
     for summary in summaries:
         key = summary["concurrency"]
@@ -712,6 +746,10 @@ def cmd_analyze(args) -> int:
             "retries": sum(int(row["retries"] or 0) for row in condition_rows),
             "compactions": sum(int(row["compactions"] or 0) for row in condition_rows),
         }
+    return conditions
+
+
+def pilot_gates(conditions: dict) -> dict:
     gates = {}
     for concurrency, condition in conditions.items():
         c = int(concurrency)
@@ -728,6 +766,39 @@ def cmd_analyze(args) -> int:
                 condition["total"] - condition["accepted"] <= serial["total"] - serial["accepted"] + 1)
         if c == 4 and "2" in conditions and conditions["2"]["mean_verified_tasks_per_hour"]:
             gates[concurrency]["at_least_1_15x_c2"] = condition["mean_verified_tasks_per_hour"] / conditions["2"]["mean_verified_tasks_per_hour"] >= 1.15
+    return gates
+
+
+def cmd_analyze(args) -> int:
+    rows = []
+    summaries = []
+    for path in sorted(RESULTS.glob("*/rep*/c*/results.json")):
+        summary = read_json(path)
+        summaries.append(summary)
+        intervals = [i for a in summary["attempts"].values()
+                     for i in inference_intervals(Path(a["outdir"]) / "pi.jsonl", a["pi"]["dispatch_offset"])]
+        summary["inference_overlap_seconds"] = overlap_seconds(intervals)
+        summary["memory"] = memory_summary(path.parent / "monitor.jsonl")
+        for task_id, attempt in sorted(summary["attempts"].items()):
+            pi = attempt["pi"]
+            evaluation = summary["evaluations"].get(task_id, {})
+            rows.append({
+                "run_id": summary["run_id"], "repetition": summary["repetition"], "concurrency": summary["concurrency"],
+                "task": task_id, "role": attempt["task"]["role"], "accepted": evaluation.get("accepted", False),
+                "queue_wait": pi.get("dispatch_offset"), "first_generated": pi.get("first_generated_elapsed"),
+                "first_tool": pi.get("first_tool_elapsed"), "tool_seconds": pi.get("tool_seconds"),
+                "reasoning_tokens": pi.get("usage", {}).get("reasoning"),
+                "elapsed": pi.get("elapsed"), "timed_out": pi.get("timed_out"), "turn_exceeded": pi.get("turn_exceeded"),
+                "assistant_turns": pi.get("assistant_turns"), "input_tokens": pi.get("usage", {}).get("input"),
+                "output_tokens": pi.get("usage", {}).get("output"), "cache_read_tokens": pi.get("usage", {}).get("cacheRead"),
+                "retries": pi.get("retries"), "compactions": pi.get("compactions"), "returncode": pi.get("returncode"),
+                "verified_tasks_per_hour": summary["verified_tasks_per_hour"], "batch_elapsed_seconds": summary["batch_elapsed_seconds"],
+            })
+    runs = {}
+    for run_id in sorted({summary["run_id"] for summary in summaries}):
+        conditions = summarize_conditions([x for x in summaries if x["run_id"] == run_id],
+                                          [row for row in rows if row["run_id"] == run_id])
+        runs[run_id] = {"conditions": conditions, "pilot_gates": pilot_gates(conditions)}
     outdir = ROOT / "analysis"
     outdir.mkdir(parents=True, exist_ok=True)
     fieldnames = list(rows[0]) if rows else []
@@ -736,7 +807,7 @@ def cmd_analyze(args) -> int:
         writer = csv.DictWriter(stream, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
-    result = {"conditions": conditions, "pilot_gates": gates}
+    result = {"runs": runs}
     write_json(outdir / "summary.json", result)
     print(json.dumps(result, indent=2))
     return 0
@@ -775,6 +846,7 @@ def longctx_lane(context: str, index: int) -> list[dict]:
 
 
 def cmd_longctx(args) -> int:
+    log_offset = server_log_size()
     status = restart_with_empty_cache(args.mtp, args.context)
     if status:
         return status
@@ -793,6 +865,7 @@ def cmd_longctx(args) -> int:
     monitor_thread.join(15)
     results = [r for lane in lanes for r in lane]
     ok = all(r["ok"] for r in results)
+    save_server_log(outdir, log_offset)
     write_json(outdir / "results.json", {"kind": "serving stress probe", "context_ceiling": args.context, "concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "results": results})
     print(json.dumps({"concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "outdir": str(outdir)}, indent=2))
     return 0 if ok else 1
@@ -827,6 +900,11 @@ def main() -> int:
     sub.add_parser("prepare-tasks").set_defaults(fn=cmd_prepare_tasks)
     sub.add_parser("probe").set_defaults(fn=cmd_probe)
     sub.add_parser("analyze").set_defaults(fn=cmd_analyze)
+    p = sub.add_parser("pool", help="run scout/mechanic jobs on the local server; mechanics edit their directory in place")
+    p.add_argument("jobs", help="file of role<TAB>directory<TAB>prompt lines")
+    p.add_argument("--concurrency", type=int, choices=[1, 2, 4], default=2)
+    p.add_argument("--timeout", type=int, default=480, help="seconds per job")
+    p.set_defaults(fn=cmd_pool)
     p = sub.add_parser("longctx")
     p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
     p.add_argument("--mtp", choices=["on", "off"], default="off")

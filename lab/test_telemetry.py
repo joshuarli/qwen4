@@ -14,3 +14,10 @@ def test_memory_summary_reports_new_swap_not_preexisting(tmp_path):
     path.write_text("".join(json.dumps(r) + "\n" for r in records))
     summary = memory_summary(path)
     assert (summary["swap_growth_mib"], summary["max_pressure_level"], summary["peak_server_footprint_gib"]) == (64.0, 2, 30.0)
+
+
+def test_memory_summary_exposes_a_battery_draining_while_on_adapter(tmp_path):
+    line = " -InternalBattery-0 (id=1)\t{}%; charging; present: true"
+    path = tmp_path / "m.jsonl"
+    path.write_text("".join(json.dumps({"battery": line.format(p)}) + "\n" for p in (40, 22, 7)))
+    assert memory_summary(path)["battery_percent_first_last"] == [40, 7]
