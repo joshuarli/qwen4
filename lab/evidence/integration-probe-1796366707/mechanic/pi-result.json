@@ -1,0 +1,30 @@
+{
+  "assistant_turns": 4,
+  "compactions": 0,
+  "elapsed": 13.027487458020914,
+  "events": 76,
+  "final_text": "Done.\n\n- **Change:** `one.txt` rewritten from `alpha fact` to exactly `alpha integrated`.\n- **Check:** `/Users/josh/d/qwen-experiment/.work/venv-task/bin/python -c \"from pathlib import Path; assert Path('one.txt').read_text() == 'alpha integrated'\"` exited 0.\n- **Proof:** command succeeded and echoed `PASS`.",
+  "finish_reasons": [
+    "toolUse",
+    "toolUse",
+    "toolUse",
+    "stop"
+  ],
+  "first_generated_elapsed": 6.674,
+  "first_tool_elapsed": 7.499,
+  "malformed_events": 0,
+  "retries": 0,
+  "returncode": 0,
+  "timed_out": false,
+  "tool_seconds": 0.031,
+  "turn_exceeded": false,
+  "turn_starts": 4,
+  "usage": {
+    "cacheRead": 7023,
+    "cacheWrite": 0,
+    "input": 2489,
+    "output": 219,
+    "reasoning": 4
+  },
+  "usage_responses": 4
+}

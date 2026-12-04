@@ -1,6 +1,7 @@
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
+apache-tvm-ffi==0.1.11
 attrs==26.1.0
 beautifulsoup4==4.15.0
 certifi==2026.11.20
@@ -9,7 +10,7 @@ charset-normalizer==3.5.3
 click==8.5.1
 cmake==4.5.1
 cobble==0.1.4
-cohere_melody==0.15.3
+cohere-melody==0.15.3
 cryptography==51.0.1
 datasets==5.2.0
 ddgs==9.16.1
@@ -25,10 +26,10 @@ httpcore==1.0.9
 httpcore2==2.17.1
 httpx==0.29.0
 httpx2==2.17.1
-huggingface_hub==2.5.0
+huggingface-hub==2.5.0
 idna==3.21
 itsdangerous==2.2.0
-Jinja2==3.1.6
+jinja2==3.1.6
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 kernels==0.19.1
@@ -39,10 +40,10 @@ mammoth==1.13.0
 markdown-it-py==4.3.0
 markdownify==1.2.4
 markitdown==0.1.9
-MarkupSafe==3.0.4
+markupsafe==3.0.4
 mdurl==0.1.2
 miniaudio==1.73
-mistral_common==1.13.1
+mistral-common==1.13.1
 mlx==0.32.5
 mlx-audio @ git+https://github.com/Neywa-Labs/mlx-audio@1157775c1999654b1ebde41ed03d88108e23f88b
 mlx-embeddings @ git+https://github.com/Blaizzy/mlx-embeddings@32981fa4e8064ed664b52071789dd18271fe4206
@@ -52,14 +53,14 @@ mlx-vlm @ git+https://github.com/Neywa-Labs/mlx-vlm@36494b42c7676081aa3c14878b31
 multiprocess==0.70.19
 nanobind==3.1.0
 numpy==2.3.5
--e git+https://github.com/jundot/omlx@4acaf21817382d7956dc38de81693b6e9877ce1b#egg=omlx
+-e file:///Users/josh/d/qwen-experiment/.work/src/omlx
 onnxruntime==1.32.0
 openai-harmony==0.0.8
 opencv-python==5.1.0.95
 opentelemetry-api==1.45.3
 packaging==26.4
 pandas==3.1.2
-pdfminer.six==20260107
+pdfminer-six==20260107
 pdfplumber==0.11.11
 pillow==13.0.0
 pip==26.3
@@ -70,14 +71,14 @@ pyarrow==26.0.1
 pycountry==26.2.16
 pycparser==3.12
 pydantic==2.14.4
+pydantic-core==2.50.5
 pydantic-extra-types==2.11.1
-pydantic_core==2.50.5
-Pygments==2.21.0
+pygments==2.21.0
 pypdfium2==5.15.2
 python-dateutil==4.0.0
 python-multipart==0.0.34
 python-pptx==1.0.2
-PyYAML==6.0.4
+pyyaml==6.0.4
 referencing==0.37.0
 regex==2026.12.2
 requests==2.34.2
@@ -101,12 +102,13 @@ tqdm==4.70.1
 transformers==5.25.1
 truststore==0.10.5
 typer==0.29.3
+typing-extensions==4.16.0
 typing-inspection==0.4.5
-typing_extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
 uvicorn==0.55.0
 websockets==17.4
 wheel==0.48.0
+xgrammar==0.2.9
 xlsxwriter==3.3.5
 xxhash==4.1.0

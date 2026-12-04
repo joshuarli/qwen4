@@ -60,6 +60,11 @@ def url_json(path: str, timeout=10, method="GET", body=None):
 
 def pid_alive(pid: int) -> bool:
     try:
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return False
+    except ChildProcessError:
+        pass
+    try:
         os.kill(pid, 0)
     except OSError:
         return False

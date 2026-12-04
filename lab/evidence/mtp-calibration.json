@@ -1,0 +1,210 @@
+{
+  "off": {
+    "concurrent": [
+      {
+        "code_runs": true,
+        "elapsed": 12.79,
+        "finish": "stop",
+        "ok": true,
+        "out": 323,
+        "text": "```python\nfrom typing import List, Tuple\n\n\ndef merge_intervals(intervals: List[Tuple[int, int]]) -> List[Tuple[int, int]]:\n    \"\"\"Merge overlapping intervals and return a sorted list of merged intervals.\n\n    Args:\n        intervals: A list of tuples where each tuple represents an interval\n                   as (start, end). Intervals may be unsorted and overlapping.\n\n    Returns:\n        A new list of merged, non-overlapping intervals sorted by start value.\n\n    Raises:\n        TypeError: If intervals contains non-tuple elements or non-integer values.\n    \"\"\"\n    if not intervals:\n        return []\n\n    sorted_intervals = sorted(intervals, key=lambda x: x[0])\n    merged: List[Tuple[int, int]] = [sorted_intervals[0]]\n\n    for start, end in sorted_intervals[1:]:\n        if start <= merged[-1][1]:\n            merged[-1] = (merged[-1][0], max(merged[-1][1], end))\n        else:\n            merged.append((start, end))\n\n    return merged\n\n\nassert merge_intervals([(1, 3), (2, 6), (8, 10), (15, 18)]) == [(1, 6), (8, 10), (15, 18)]\nassert merge_intervals([]) == []\nassert merge_intervals([(1, 4), (4, 5)]) == [(1, 5)]\n```",
+        "tps": 26.79,
+        "ttft": 0.73
+      },
+      {
+        "code_runs": true,
+        "elapsed": 16.35,
+        "finish": "stop",
+        "ok": true,
+        "out": 473,
+        "text": "```python\ndef parse_duration(duration: str) -> float:\n    \"\"\"Parse a human-readable duration string into seconds.\n\n    Supports combinations of days (d), hours (h), minutes (m),\n    and seconds (s). Each unit is optional and may appear at most once.\n\n    Args:\n        duration: A duration string such as \"1h30m\", \"2d\", \"45s\",\n                  or \"1h15m30s\".\n\n    Returns:\n        The total duration in seconds as a float.\n\n    Raises:\n        ValueError: If the duration string is empty or contains an\n                    invalid format.\n\n    Examples:\n        >>> parse_duration(\"1h30m\")\n        5400.0\n        >>> parse_duration(\"2d\")\n        172800.0\n        >>> parse_duration(\"45s\")\n        45.0\n    \"\"\"\n    import re\n\n    if not duration or not duration.strip():\n        raise ValueError(\"Duration string must not be empty.\")\n\n    pattern = r\"^(?:(\\d+)d)?(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?$\"\n    match = re.fullmatch(pattern, duration.strip())\n\n    if not match or all(group is None for group in match.groups()):\n        raise ValueError(f\"Invalid duration format: {duration!r}\")\n\n    days = int(match.group(1)) if match.group(1) else 0\n    hours = int(match.group(2)) if match.group(2) else 0\n    minutes = int(match.group(3)) if match.group(3) else 0\n    seconds = int(match.group(4)) if match.group(4) else 0\n\n    return float(days * 86400 + hours * 3600 + minutes * 60 + seconds)\n\n\n# --- Tests ---\nassert parse_duration(\"1h30m\") == 5400.0\nassert parse_duration(\"2d\") == 172800.0\nassert parse_duration(\"45s\") == 45.0\n```",
+        "tps": 30.21,
+        "ttft": 0.69
+      },
+      {
+        "code_runs": "ValueError",
+        "elapsed": 15.8,
+        "finish": "stop",
+        "ok": true,
+        "out": 440,
+        "text": "```python\nfrom typing import Dict, List, Set\n\n\ndef topo_sort(graph: Dict[str, List[str]]) -> List[str]:\n    \"\"\"\n    Perform a topological sort on a directed acyclic graph (DAG).\n\n    Args:\n        graph: A dictionary where keys are nodes and values are lists of\n               neighboring nodes (representing directed edges).\n\n    Returns:\n        A list of nodes in topologically sorted order.\n\n    Raises:\n        ValueError: If the graph contains a cycle.\n    \"\"\"\n    in_degree: Dict[str, int] = {node: 0 for node in graph}\n    for node in graph:\n        for neighbor in graph[node]:\n            in_degree[neighbor] = in_degree.get(neighbor, 0) + 1\n\n    queue: List[str] = [node for node in graph if in_degree[node] == 0]\n    result: List[str] = []\n\n    while queue:\n        node = queue.pop(0)\n        result.append(node)\n        for neighbor in graph.get(node, []):\n            in_degree[neighbor] -= 1\n            if in_degree[neighbor] == 0:\n                queue.append(neighbor)\n\n    if len(result) != len(graph):\n        raise ValueError(\"Graph contains a cycle \u2014 topological sort is not possible.\")\n\n    return result\n\n\n# Assert tests\nassert topo_sort({\"A\": [\"B\", \"C\"], \"B\": [\"D\"], \"C\": [\"D\"], \"D\": []}) == [\"A\", \"B\", \"C\", \"D\"]\nassert topo_sort({\"a\": [\"b\"], \"b\": [\"c\"], \"c\": []}) == [\"a\", \"b\", \"c\"]\nassert topo_sort({\"x\": [\"y\"], \"y\": [\"x\"]}) is not None  # will raise below\n\n# Better third assert \u2014 test cycle detection:\ntry:\n    topo_sort({\"x\": [\"y\"], \"y\": [\"x\"]})\n    assert False, \"Expected ValueError\"\nexcept ValueError:\n    pass\n```",
+        "tps": 29.96,
+        "ttft": 1.1
+      },
+      {
+        "code_runs": true,
+        "elapsed": 12.79,
+        "finish": "stop",
+        "ok": true,
+        "out": 316,
+        "text": "```python\ndef wrap_text(text: str, width: int) -> str:\n    \"\"\"\n    Wrap text to the specified width, breaking on spaces.\n\n    Words longer than the width are left as-is on their own line.\n    Leading/trailing whitespace is stripped from each line.\n\n    Args:\n        text: The input string to wrap.\n        width: The maximum number of characters per line.\n\n    Returns:\n        The wrapped text with newlines inserted.\n    \"\"\"\n    if width <= 0:\n        raise ValueError(\"width must be a positive integer\")\n\n    words = text.split()\n    if not words:\n        return \"\"\n\n    lines: list[str] = []\n    current_line: str = \"\"\n\n    for word in words:\n        if current_line == \"\":\n            current_line = word\n        elif len(current_line) + 1 + len(word) <= width:\n            current_line += \" \" + word\n        else:\n            lines.append(current_line)\n            current_line = word\n\n    if current_line:\n        lines.append(current_line)\n\n    return \"\\n\".join(lines)\n\n\nassert wrap_text(\"hello world foo\", 5) == \"hello\\nworld\\nfoo\"\nassert wrap_text(\"this is a longer sentence that needs wrapping\", 10) == \"this is a\\nlonger\\nsentence\\nthat needs\\nwrapping\"\nassert wrap_text(\"short\", 20) == \"short\"\n```",
+        "tps": 28.09,
+        "ttft": 1.53
+      }
+    ],
+    "concurrent_tokens_per_s": 94.93243001601985,
+    "concurrent_wall": 16.34847016702406,
+    "mtp_log_lines": [
+      "2026-12-03 22:47:58,361 - omlx.engine.vlm - INFO - qwen4_moe pre-quantization sanitize active for Qwen4-35B-A3B-oQ4e-mtp",
+      "2026-12-03 22:48:04,960 - omlx.engine.vlm - INFO - VLMBatchedEngine loaded: /Users/josh/d/qwen-experiment/lab/models/Qwen4-35B-A3B-oQ4e-mtp",
+      "2026-12-03 22:48:04,962 - omlx.engine_pool - INFO - Loaded model: Qwen4-35B-A3B-oQ4e-mtp (actual: 20.83GB, local estimate: 21.92GB, full model: 34.44GB, total: 21.92GB)",
+      "2026-12-03 22:48:06,487 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 26 tokens in 1.52s (17.1 tok/s), prompt: 25, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:48:12,725 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 346 tokens in 6.23s (55.5 tok/s), prompt: 45, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:48:19,127 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 355 tokens in 6.40s (55.5 tok/s), prompt: 45, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:48:28,588 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 534 tokens in 9.46s (56.5 tok/s), prompt: 46, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:48:33,420 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 264 tokens in 4.83s (54.7 tok/s), prompt: 45, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:48:46,214 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 316 tokens in 12.78s (24.7 tok/s), prompt: 49, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:48:46,214 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 323 tokens in 12.79s (25.3 tok/s), prompt: 49, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:48:49,222 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 440 tokens in 15.79s (27.9 tok/s), prompt: 50, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:48:49,768 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 473 tokens in 16.34s (28.9 tok/s), prompt: 49, finish_reason=stop, max_tokens=1024, request_max_tokens=1024"
+    ],
+    "serial": [
+      {
+        "code_runs": true,
+        "elapsed": 6.24,
+        "finish": "stop",
+        "ok": true,
+        "out": 346,
+        "text": "```python\ndef merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:\n    \"\"\"Merge overlapping intervals.\n\n    Args:\n        intervals: A list of tuples (start, end) representing intervals.\n                   The list does not need to be sorted.\n\n    Returns:\n        A new list of merged intervals sorted by start time, where all\n        overlapping intervals have been combined into single intervals.\n\n    Examples:\n        >>> merge_intervals([(1, 3), (2, 6), (8, 10), (15, 18)])\n        [(1, 6), (8, 10), (15, 18)]\n    \"\"\"\n    if not intervals:\n        return []\n\n    sorted_intervals = sorted(intervals, key=lambda x: x[0])\n    merged = [sorted_intervals[0]]\n\n    for start, end in sorted_intervals[1:]:\n        if start <= merged[-1][1]:\n            merged[-1] = (merged[-1][0], max(merged[-1][1], end))\n        else:\n            merged.append((start, end))\n\n    return merged\n\n\n# Tests\nassert merge_intervals([(1, 3), (2, 6), (8, 10), (15, 18)]) == [(1, 6), (8, 10), (15, 18)]\nassert merge_intervals([(1, 4), (4, 5)]) == [(1, 5)]\nassert merge_intervals([]) == []\n```",
+        "tps": 58.85,
+        "ttft": 0.35
+      },
+      {
+        "code_runs": "ValueError",
+        "elapsed": 6.4,
+        "finish": "stop",
+        "ok": true,
+        "out": 355,
+        "text": "```python\ndef parse_duration(duration_str):\n    \"\"\"Parse a duration string into seconds.\n\n    Supported formats:\n      - Plain integer seconds: \"90\" -> 90\n      - Minutes and seconds: \"2m30s\" -> 150\n      - Hours, minutes, and seconds: \"1h30m45s\" -> 5445\n\n    Args:\n        duration_str: A string representing a duration.\n\n    Returns:\n        An integer representing the total duration in seconds.\n\n    Raises:\n        ValueError: If the input string is not a valid duration format.\n    \"\"\"\n    import re\n\n    pattern = (\n        r\"^(?:(\\d+)h)?\"\n        r\"(?:(\\d+)m)?\"\n        r\"(?:(\\d+)s)?$\"\n    )\n    match = re.fullmatch(pattern, duration_str.strip())\n    if not match or all(g is None for g in match.groups()):\n        raise ValueError(f\"Invalid duration string: {duration_str!r}\")\n\n    hours = int(match.group(1)) if match.group(1) else 0\n    minutes = int(match.group(2)) if match.group(2) else 0\n    seconds = int(match.group(3)) if match.group(3) else 0\n\n    return hours * 3600 + minutes * 60 + seconds\n\n\nassert parse_duration(\"90\") == 90\nassert parse_duration(\"2m30s\") == 150\nassert parse_duration(\"1h30m45s\") == 5445\n```",
+        "tps": 58.49,
+        "ttft": 0.33
+      },
+      {
+        "code_runs": true,
+        "elapsed": 9.46,
+        "finish": "stop",
+        "ok": true,
+        "out": 534,
+        "text": "```python\ndef topo_sort(graph):\n    \"\"\"Perform a topological sort on a directed acyclic graph (DAG).\n\n    Args:\n        graph: A dictionary where keys are nodes and values are lists of\n               nodes that the key points to (adjacency list representation).\n\n    Returns:\n        A list of nodes in topologically sorted order (for every edge u->v,\n        u appears before v in the output).\n\n    Raises:\n        ValueError: If the graph contains a cycle.\n    \"\"\"\n    # Calculate in-degrees for each node\n    in_degree = {node: 0 for node in graph}\n    for node in graph:\n        for neighbor in graph[node]:\n            in_degree[neighbor] += 1\n\n    # Initialize queue with all nodes that have no incoming edges\n    queue = [node for node in graph if in_degree[node] == 0]\n    queue.sort()  # deterministic ordering for reproducibility\n    result = []\n\n    while queue:\n        node = queue.pop(0)\n        result.append(node)\n        for neighbor in graph[node]:\n            in_degree[neighbor] -= 1\n            if in_degree[neighbor] == 0:\n                queue.append(neighbor)\n                queue.sort()\n\n    if len(result) != len(graph):\n        raise ValueError(\"Graph contains a cycle; topological sort is not possible.\")\n\n    return result\n\n\n# --- Asserts ---\n\n# Test 1: Linear chain  A -> B -> C\ngraph1 = {\"A\": [\"B\"], \"B\": [\"C\"], \"C\": []}\nassert topo_sort(graph1) == [\"A\", \"B\", \"C\"]\n\n# Test 2: Diamond shape  A -> B, A -> C, B -> D, C -> D\ngraph2 = {\"A\": [\"B\", \"C\"], \"B\": [\"D\"], \"C\": [\"D\"], \"D\": []}\nresult2 = topo_sort(graph2)\nassert result2.index(\"A\") < result2.index(\"B\")\nassert result2.index(\"B\") < result2.index(\"D\")\nassert result2.index(\"C\") < result2.index(\"D\")\n\n# Test 3: Cycle detection should raise ValueError\ngraph3 = {\"A\": [\"B\"], \"B\": [\"C\"], \"C\": [\"A\"]}\ntry:\n    topo_sort(graph3)\n    assert False, \"Expected ValueError for cyclic graph\"\nexcept ValueError:\n    assert True\n```",
+        "tps": 58.5,
+        "ttft": 0.33
+      },
+      {
+        "code_runs": true,
+        "elapsed": 4.83,
+        "finish": "stop",
+        "ok": true,
+        "out": 264,
+        "text": "```python\ndef wrap_text(text, width, indent=\"\"):\n    \"\"\"Wrap text to a given width with optional indentation.\n\n    Args:\n        text: The string to wrap.\n        width: The maximum number of characters per line\n               (including indentation).\n        indent: A string prepended to each line.\n\n    Returns:\n        A newline-separated string of wrapped lines.\n    \"\"\"\n    words = text.split()\n    if not words:\n        return \"\"\n    lines, current = [], \"\"\n    for word in words:\n        candidate = f\"{current} {word}\".strip()\n        if len(indent) + len(candidate) <= width:\n            current = candidate\n        else:\n            if current:\n                lines.append(indent + current)\n            current = word\n    if current:\n        lines.append(indent + current)\n    return \"\\n\".join(lines)\n\n\n# --- Tests ---\n\nassert wrap_text(\"Hello world\", 20) == \"Hello world\"\nassert wrap_text(\"Hello world\", 5) == \"Hello\\nworld\"\nassert wrap_text(\"aaa bbb ccc\", 7, indent=\"  \") == \"  aaa\\n  bbb\\n  ccc\"\n```",
+        "tps": 58.77,
+        "ttft": 0.34
+      }
+    ],
+    "serial_tokens_per_s": 55.66282955811363,
+    "serial_total": 26.93
+  },
+  "on": {
+    "concurrent": [
+      {
+        "code_runs": true,
+        "elapsed": 16.95,
+        "finish": "stop",
+        "ok": true,
+        "out": 373,
+        "text": "```python\nfrom typing import List\n\n\ndef merge_intervals(intervals: List[List[int]]) -> List[List[int]]:\n    \"\"\"Merge overlapping intervals and return a sorted list of merged intervals.\n\n    Args:\n        intervals: A list of intervals, where each interval is a list of two integers\n                   [start, end] with start <= end.\n\n    Returns:\n        A new list of merged intervals sorted by start time. Overlapping or\n        adjacent intervals are combined into a single interval.\n\n    Examples:\n        >>> merge_intervals([[1, 3], [2, 6], [8, 10], [15, 18]])\n        [[1, 6], [8, 10], [15, 18]]\n    \"\"\"\n    if not intervals:\n        return []\n\n    # Sort intervals by start time\n    sorted_intervals = sorted(intervals, key=lambda x: x[0])\n    merged: List[List[int]] = [sorted_intervals[0][:]]\n\n    for current_start, current_end in sorted_intervals[1:]:\n        last = merged[-1]\n        if current_start <= last[1]:\n            last[1] = max(last[1], current_end)\n        else:\n            merged.append([current_start, current_end])\n\n    return merged\n\n\n# Tests\nassert merge_intervals([[1, 3], [2, 6], [8, 10], [15, 18]]) == [[1, 6], [8, 10], [15, 18]]\nassert merge_intervals([[1, 4], [4, 5]]) == [[1, 5]]\nassert merge_intervals([]) == []\n```",
+        "tps": 22.94,
+        "ttft": 0.68
+      },
+      {
+        "code_runs": "AssertionError",
+        "elapsed": 20.24,
+        "finish": "stop",
+        "ok": true,
+        "out": 469,
+        "text": "```python\ndef parse_duration(duration: str) -> float:\n    \"\"\"\n    Parse a human-readable duration string into seconds.\n\n    Supports combinations of 'd' (days), 'h' (hours), 'm' (minutes),\n    and 's' (seconds). Components may appear in any order and may\n    include fractional values.\n\n    Args:\n        duration: A string representing a duration, e.g. \"1h30m\",\n                  \"2d4h15m30s\", \"500ms\" (milliseconds), \"10s\".\n\n    Returns:\n        The equivalent duration in seconds as a float.\n\n    Raises:\n        ValueError: If the duration string is empty or contains an\n                    invalid format.\n    \"\"\"\n    import re\n\n    if not duration or not duration.strip():\n        raise ValueError(\"Duration string must not be empty.\")\n\n    units = {\"d\": 86400, \"h\": 3600, \"m\": 60, \"s\": 1, \"ms\": 0.001}\n    pattern = re.compile(r\"(\\d+(?:\\.\\d+)?)\\s*(ms|d|h|m|s)\")\n\n    matches = pattern.findall(duration.strip().lower())\n\n    if not matches:\n        raise ValueError(f\"Invalid duration string: {duration!r}\")\n\n    # Rebuild the string from matches to verify nothing is missed\n    rebuilt = \"\".join(f\"{num}{unit}\" for num, unit in matches)\n    cleaned = re.sub(r\"\\s+\", \"\", duration.strip().lower())\n    if rebuilt != cleaned:\n        raise ValueError(f\"Invalid duration string: {duration!r}\")\n\n    total = 0.0\n    for num_str, unit in matches:\n        total += float(num_str) * units[unit]\n\n    return total\n\n\n# --- Tests ---\nassert parse_duration(\"1h30m\") == 5400.0\nassert parse_duration(\"2d4h15m30s\") == 184530.0\nassert parse_duration(\"500ms\") == 0.5\n```",
+        "tps": 23.95,
+        "ttft": 0.65
+      },
+      {
+        "code_runs": true,
+        "elapsed": 21.68,
+        "finish": "stop",
+        "ok": true,
+        "out": 570,
+        "text": "```python\nfrom collections import defaultdict, deque\nfrom typing import Any\n\n\ndef topo_sort(graph: dict[str, list[str]]) -> list[str]:\n    \"\"\"\n    Perform a topological sort on a directed acyclic graph (DAG).\n\n    Args:\n        graph: An adjacency list where keys are nodes and values are\n               lists of nodes that the key points to (dependencies).\n\n    Returns:\n        A list of nodes in topologically sorted order, where for every\n        directed edge (u, v), u appears before v in the result.\n\n    Raises:\n        ValueError: If the graph contains a cycle and a topological\n                    ordering does not exist.\n\n    Example:\n        >>> topo_sort({\"a\": [\"b\", \"c\"], \"b\": [\"d\"], \"c\": [\"d\"], \"d\": []})\n        ['a', 'b', 'c', 'd']\n    \"\"\"\n    in_degree: dict[str, int] = defaultdict(int)\n    nodes: set[str] = set(graph.keys())\n\n    for node in graph:\n        nodes.update(graph[node])\n\n    for node in nodes:\n        in_degree.setdefault(node, 0)\n\n    for u in graph:\n        for v in graph[u]:\n            in_degree[v] += 1\n\n    queue = deque(sorted(node for node in nodes if in_degree[node] == 0))\n    result: list[str] = []\n\n    while queue:\n        u = queue.popleft()\n        result.append(u)\n        for v in sorted(graph.get(u, [])):\n            in_degree[v] -= 1\n            if in_degree[v] == 0:\n                queue.append(v)\n\n    if len(result) != len(nodes):\n        raise ValueError(\"Graph contains a cycle; topological sort is not possible.\")\n\n    return result\n\n\n# --- Assert tests ---\n\n# Test 1: Simple linear chain\nassert topo_sort({\"a\": [\"b\"], \"b\": [\"c\"], \"c\": []}) == [\"a\", \"b\", \"c\"]\n\n# Test 2: Diamond DAG \u2014 'a' depends on 'b' and 'c', both point to 'd'\nresult = topo_sort({\"a\": [\"b\", \"c\"], \"b\": [\"d\"], \"c\": [\"d\"], \"d\": []})\nassert result.index(\"a\") < result.index(\"b\")\nassert result.index(\"b\") < result.index(\"d\")\nassert result.index(\"a\") < result.index(\"c\")\nassert result.index(\"c\") < result.index(\"d\")\n\n# Test 3: Empty graph returns an empty list\nassert topo_sort({}) == []\n```",
+        "tps": 27.72,
+        "ttft": 1.11
+      },
+      {
+        "code_runs": "AssertionError",
+        "elapsed": 17.37,
+        "finish": "stop",
+        "ok": true,
+        "out": 362,
+        "text": "```python\ndef wrap_text(text: str, width: int) -> str:\n    \"\"\"Wrap text to the specified line width using the standard text-wrap algorithm.\n\n    Words are placed on the current line as long as they fit within\n    the given width. If a word would exceed the width, it is moved\n    to the next line. Words longer than the width are placed on their\n    own line without being broken.\n\n    Args:\n        text: The input string to wrap.\n        width: The maximum number of characters per line.\n\n    Returns:\n        The text wrapped into lines no longer than *width*\n        (except for individual words that exceed the width).\n\n    Raises:\n        ValueError: If width is less than 1.\n    \"\"\"\n    if width < 1:\n        raise ValueError(\"width must be at least 1\")\n\n    words = text.split()\n    if not words:\n        return \"\"\n\n    lines: list[str] = []\n    current_line: str = words[0]\n\n    for word in words[1:]:\n        if len(current_line) + 1 + len(word) <= width:\n            current_line += \" \" + word\n        else:\n            lines.append(current_line)\n            current_line = word\n\n    lines.append(current_line)\n    return \"\\n\".join(lines)\n\n\nassert wrap_text(\"Hello world this is a test\", 10) == \"Hello\\nworld\\nthis is\\na test\"\nassert wrap_text(\"short\", 80) == \"short\"\nassert wrap_text(\"supercalifragilistic\", 5) == \"supercalifragilistic\"\n```",
+        "tps": 22.91,
+        "ttft": 1.56
+      }
+    ],
+    "concurrent_tokens_per_s": 81.82968075658891,
+    "concurrent_wall": 21.679175374971237,
+    "mtp_log_lines": [
+      "2026-12-03 22:49:52,393 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[8] finish=batch-standard-calibration tokens=193 cycles=95 tok/cycle=2.03 accept=96/105 (91.4%) depth[d1=93/95,d2=3/8,d3=0/2] emits[init=2,draft=96,bonus=86,verify=9] timing[backbone=1422.0ms mtp=228.5ms sample=0.6ms cache",
+      "2026-12-03 22:49:52,739 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - Lightning MTP batch activated for 3 sequences",
+      "2026-12-03 22:49:52,747 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[8] finish=stop tokens=2 cycles=0 tok/cycle=0.00 accept=0/0 (n/a) emits[init=2,draft=0,bonus=0,verify=0] timing[backbone=0.0ms mtp=0.0ms sample=0.0ms cache=0.0ms]",
+      "2026-12-03 22:49:52,786 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 362 tokens in 17.37s (20.8 tok/s), prompt: 49, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:49:52,819 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[5] finish=batch-standard-calibration tokens=2 cycles=0 tok/cycle=0.00 accept=0/0 (n/a) emits[init=2,draft=0,bonus=0,verify=0] timing[backbone=0.0ms mtp=0.0ms sample=0.0ms cache=0.0ms]",
+      "2026-12-03 22:49:52,819 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[7] finish=batch-standard-calibration tokens=2 cycles=0 tok/cycle=0.00 accept=0/0 (n/a) emits[init=2,draft=0,bonus=0,verify=0] timing[backbone=0.0ms mtp=0.0ms sample=0.0ms cache=0.0ms]",
+      "2026-12-03 22:49:52,986 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - Lightning MTP batch activated for 2 sequences",
+      "2026-12-03 22:49:55,498 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[5] finish=stop tokens=96 cycles=45 tok/cycle=2.13 accept=49/57 (86.0%) depth[d1=44/45,d2=5/10,d3=0/2] emits[init=2,draft=49,bonus=37,verify=8] timing[backbone=1160.7ms mtp=48.5ms sample=1.0ms cache=13.0ms]",
+      "2026-12-03 22:49:55,548 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP singleton recovery: multirow marker cleared (compact cache)",
+      "2026-12-03 22:49:55,651 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 469 tokens in 20.23s (23.2 tok/s), prompt: 49, finish_reason=stop, max_tokens=1024, request_max_tokens=1024",
+      "2026-12-03 22:49:57,062 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[7] finish=stop tokens=190 cycles=89 tok/cycle=2.13 accept=85/97 (87.6%) depth[d1=77/83,d2=7/9,d3=1/5] d0=3 copy=14/21 in 3 emits[init=2,draft=99,bonus=76,verify=13] timing[backbone=2576.1ms mtp=94.7ms sample=2.1ms cache=3",
+      "2026-12-03 22:49:57,090 - omlx.server - INFO - Chat completion: model=Qwen4-35B-A3B-oQ4e-mtp, 570 tokens in 21.67s (26.3 tok/s), prompt: 50, finish_reason=stop, max_tokens=1024, request_max_tokens=1024"
+    ],
+    "serial": [
+      {
+        "code_runs": true,
+        "elapsed": 7.02,
+        "finish": "stop",
+        "ok": true,
+        "out": 341,
+        "text": "```python\ndef merge_intervals(intervals):\n    \"\"\"Merge overlapping intervals and return a sorted list of merged intervals.\n\n    Args:\n        intervals: A list of intervals, where each interval is a tuple\n                   or list of two numbers (start, end).\n\n    Returns:\n        A sorted list of merged (start, end) tuples representing\n        non-overlapping intervals.\n\n    Examples:\n        >>> merge_intervals([(1, 3), (2, 6), (8, 10), (15, 18)])\n        [(1, 6), (8, 10), (15, 18)]\n    \"\"\"\n    if not intervals:\n        return []\n\n    sorted_intervals = sorted(intervals, key=lambda x: x[0])\n    merged = [list(sorted_intervals[0])]\n\n    for start, end in sorted_intervals[1:]:\n        if start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)\n        else:\n            merged.append([start, end])\n\n    return [(s, e) for s, e in merged]\n\n\n# Test cases\nassert merge_intervals([(1, 3), (2, 6), (8, 10), (15, 18)]) == [(1, 6), (8, 10), (15, 18)]\nassert merge_intervals([(1, 4), (4, 5)]) == [(1, 5)]\nassert merge_intervals([]) == []\n```",
+        "tps": 51.31,
+        "ttft": 0.37
+      },
+      {
+        "code_runs": true,
+        "elapsed": 10.49,
+        "finish": "stop",
+        "ok": true,
+        "out": 691,
+        "text": "```python\ndef parse_duration(duration_str):\n    \"\"\"Parse a duration string in ISO 8601-like format (e.g., 'P1Y2M3DT4H5M6S')\n    and return a dictionary with the individual components.\n\n    Args:\n        duration_str: A string representing a duration with optional components\n                      for years (Y), months (M), days (D), hours (H),\n                      minutes (M), and seconds (S). The string must start with\n                      'P' and the date portion (Y, M, D) must come before 'T',\n                      which separates it from the time portion (H, M, S).\n\n    Returns:\n        dict: A dictionary with keys 'years', 'months', 'days', 'hours',\n              'minutes', 'seconds', each mapping to the parsed numeric value\n              (defaults to 0 if not present).\n\n    Raises:\n        ValueError: If the duration string is malformed or empty.\n    \"\"\"\n    import re\n\n    if not duration_str or not duration_str.startswith('P'):\n        raise ValueError(f\"Invalid duration string: {duration_str}\")\n\n    pattern = re.compile(\n        r'^P'\n        r'(?:(\\d+)Y)?'\n        r'(?:(\\d+)M)?'\n        r'(?:(\\d+)D)?'\n        r'(?:T'\n        r'(?:(\\d+)H)?'\n        r'(?:(\\d+)M)?'\n        r'(?:(\\d+)S)?'\n        r')?$'\n    )\n\n    match = pattern.match(duration_str)\n    if not match:\n        raise ValueError(f\"Invalid duration string: {duration_str}\")\n\n    years, months, days, hours, minutes, seconds = match.groups()\n\n    return {\n        'years': int(years) if years else 0,\n        'months': int(months) if months else 0,\n        'days': int(days) if days else 0,\n        'hours': int(hours) if hours else 0,\n        'minutes': int(minutes) if minutes else 0,\n        'seconds': int(seconds) if seconds else 0,\n    }\n\n\n# Test 1: Full duration string with all components\nassert parse_duration('P1Y2M3DT4H5M6S') == {\n    'years': 1, 'months': 2, 'days': 3, 'hours': 4, 'minutes': 5, 'seconds': 6\n}\n\n# Test 2: Partial duration (date portion only)\nassert parse_duration('P1Y6M') == {\n    'years': 1, 'months': 6, 'days': 0, 'hours': 0, 'minutes': 0, 'seconds': 0\n}\n\n# Test 3: Time-only duration\nassert parse_duration('PT10H30M') == {\n    'years': 0, 'months': 0, 'days': 0, 'hours': 10, 'minutes': 30, 'seconds': 0\n}\n```",
+        "tps": 67.98,
+        "ttft": 0.33
+      },
+      {
+        "code_runs": true,
+        "elapsed": 7.28,
+        "finish": "stop",
+        "ok": true,
+        "out": 496,
+        "text": "```python\nfrom collections import defaultdict, deque\n\n\ndef topo_sort(graph):\n    \"\"\"\n    Perform a topological sort on a directed acyclic graph (DAG).\n\n    Args:\n        graph (dict): Adjacency list representation where keys are nodes\n                      and values are lists of nodes they point to.\n\n    Returns:\n        list: A list of nodes in topologically sorted order.\n\n    Raises:\n        ValueError: If the graph contains a cycle.\n    \"\"\"\n    in_degree = defaultdict(int)\n    for node in graph:\n        for neighbor in graph[node]:\n            in_degree[neighbor] += 1\n\n    # Ensure all nodes are accounted for\n    for node in graph:\n        if node not in in_degree:\n            in_degree[node] = 0\n\n    queue = deque([node for node in in_degree if in_degree[node] == 0])\n    result = []\n\n    while queue:\n        node = queue.popleft()\n        result.append(node)\n        for neighbor in graph.get(node, []):\n            in_degree[neighbor] -= 1\n            if in_degree[neighbor] == 0:\n                queue.append(neighbor)\n\n    if len(result) != len(in_degree):\n        raise ValueError(\"Graph contains a cycle; topological sort is not possible.\")\n\n    return result\n\n\n# --- Assert tests ---\n\n# Test 1: Simple linear graph\nassert topo_sort({'a': ['b'], 'b': ['c'], 'c': []}) == ['a', 'b', 'c']\n\n# Test 2: Diamond-shaped DAG (a -> b -> d, a -> c -> d)\nresult = topo_sort({'a': ['b', 'c'], 'b': ['d'], 'c': ['d'], 'd': []})\nassert result.index('a') < result.index('b')\nassert result.index('b') < result.index('d')\nassert result.index('a') < result.index('c')\nassert result.index('c') < result.index('d')\n\n# Test 3: Graph with a cycle raises ValueError\ntry:\n    topo_sort({'a': ['b'], 'b': ['c'], 'c': ['a']})\n    assert False, \"Expected ValueError was not raised\"\nexcept ValueError:\n    assert True\n```",
+        "tps": 71.2,
+        "ttft": 0.32
+      },
+      {
+        "code_runs": "AssertionError",
+        "elapsed": 4.12,
+        "finish": "stop",
+        "ok": true,
+        "out": 266,
+        "text": "```python\ndef wrap_text(text, width=80):\n    \"\"\"Wrap text to a specified line width.\n\n    Args:\n        text: The input string to wrap.\n        width: Maximum number of characters per line (default 80).\n\n    Returns:\n        A single string with the text wrapped at the given width.\n    \"\"\"\n    words = text.split()\n    lines = []\n    current_line = \"\"\n\n    for word in words:\n        if current_line and len(current_line) + 1 + len(word) > width:\n            lines.append(current_line)\n            current_line = word\n        elif current_line:\n            current_line += \" \" + word\n        else:\n            current_line = word\n\n    if current_line:\n        lines.append(current_line)\n\n    return \"\\n\".join(lines)\n\n\n# Tests\nassert wrap_text(\"Hello world\", width=5) == \"Hello\\nworld\"\nassert wrap_text(\"This is a long sentence that should be wrapped nicely.\", width=20) == \\\n    \"This is a long\\nsentence that\\nshould be wrapped\\nnicely.\"\nassert wrap_text(\"No wrapping needed here.\", width=80) == \"No wrapping needed here.\"\n```",
+        "tps": 69.89,
+        "ttft": 0.31
+      }
+    ],
+    "serial_tokens_per_s": 62.05465236942234,
+    "serial_total": 28.91
+  }
+}
