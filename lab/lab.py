@@ -226,6 +226,9 @@ def clean_env() -> dict[str, str]:
     for key in list(env):
         if key.endswith(("API_KEY", "AUTH_TOKEN", "OAUTH_TOKEN")) or key.startswith(("ANTHROPIC_", "OPENAI_", "AZURE_", "GEMINI_", "OPENCODE", "QWEN_")):
             env.pop(key, None)
+    scratch = WORK / "tmp" / "agent"
+    scratch.mkdir(parents=True, exist_ok=True)
+    env["TMPDIR"] = str(scratch)
     env["PI_OFFLINE"] = "1"
     env["PI_TELEMETRY"] = "0"
     return env
@@ -385,6 +388,15 @@ def run_pi(role: str, worker: int, cwd: Path, prompt: str, outdir: Path, timeout
     return parsed
 
 
+def register_task_plugin() -> None:
+    purelib = subprocess.run([str(TASK_PY), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+                             check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+    metadata = Path(purelib) / "pytest_parallel-0.0.0.dist-info"
+    metadata.mkdir(exist_ok=True)
+    (metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: pytest-parallel\nVersion: 0.0.0\n", encoding="utf-8")
+    (metadata / "entry_points.txt").write_text("[pytest11]\nparallel = pytest_parallel.plugin\n", encoding="utf-8")
+
+
 def prepare_fixture() -> None:
     if BASE_FIXTURE.exists():
         return
@@ -415,7 +427,7 @@ def inject_defect(task_id: str, cwd: Path) -> None:
 
 
 def tasks_manifest() -> list[dict]:
-    check = f"PYTHONPATH=src {TASK_PY} -m pytest"
+    check = f'PYTHONPATH="$PWD/src" {TASK_PY} -m pytest -p no:parallel'
     common = ("This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. "
               f"For Python checks use `{check} ...` from the repository root.")
     return [
@@ -431,6 +443,7 @@ def tasks_manifest() -> list[dict]:
 
 
 def cmd_prepare_tasks(args) -> int:
+    register_task_plugin()
     prepare_fixture()
     write_json(ROOT / "tasks" / "manifest.json", {"source": str(SOURCE_REPO), "revision": SOURCE_REV, "planted": True, "tasks": tasks_manifest()})
     print(f"prepared {len(tasks_manifest())} tasks at {BASE_FIXTURE}")
@@ -589,6 +602,7 @@ def measurement_preflight() -> dict:
 
 def cmd_benchmark(args) -> int:
     write_pi_agents(workers=4)
+    register_task_plugin()
     status = restart_with_empty_cache(args.mtp)
     if status:
         return status

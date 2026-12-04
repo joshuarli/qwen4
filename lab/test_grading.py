@@ -80,3 +80,21 @@ def test_long_context_lanes_are_distinct_real_source():
     contexts = lab.longctx_inputs(4)
     assert len({c[:2000] for c in contexts}) == 4
     assert all(len(c) == lab.LONGCTX_CHARS for c in contexts)
+
+
+def test_regression_test_may_live_in_any_existing_test_file(attempt):
+    cwd, outdir = attempt
+    fix(cwd)
+    with (cwd / "tests/test_campaign.py").open("a") as stream:
+        stream.write(NEW_TEST.replace("Path('z.py')", "__import__('pathlib').Path('z.py')"))
+    result = grade(cwd, outdir)
+    assert result["accepted"], result
+
+
+def test_weakening_another_test_file_is_rejected(attempt):
+    cwd, outdir = attempt
+    fix(cwd)
+    with (cwd / TEST_FILE).open("a") as stream:
+        stream.write(NEW_TEST)
+    (cwd / "tests/test_campaign.py").write_text("def test_nothing():\n    pass\n")
+    assert not grade(cwd, outdir)["accepted"]

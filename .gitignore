@@ -6,3 +6,6 @@ lab/sessions/
 lab/run/
 lab/evidence/*.log
 lab/evidence/monitor/
+lab/results/
+lab/results-superseded/
+lab/analysis/monitor/
