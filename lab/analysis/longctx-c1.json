@@ -1,0 +1,217 @@
+{
+  "concurrency": 1,
+  "context_ceiling": 49152,
+  "elapsed": 211.1657561250031,
+  "kind": "serving stress probe",
+  "ok": true,
+  "results": [
+    {
+      "elapsed": 56.31421466602478,
+      "finish_reason": "stop",
+      "label": "lane1-fresh",
+      "ok": true,
+      "text": "# Three Most Central Components\n\n**1. `Affine4KVCache` / `BatchAffine4KVCache`** \u2014 Quantized KV-cache implementations using signed-affine rotation for compressed GPU memory storage, with fused Metal attention kernels and continuous-batching support. These are the core inference optimization.\n\n**2. `EngineCore` / `AsyncEngineCore`** \u2014 The engine layer (exposed via `__init__.py` lazy loading) that drives model inference, orchestrating scheduling, cache management, and token generation.\n\n**3. `serve_command`** \u2014 The CLI entry point that initializes settings, configures logging, binds sockets, and launches the OpenAI-compatible multi-model server via Uvicorn, tying everything together for users.",
+      "usage": {
+        "completion_tokens": 154,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "generation_duration": 3.02,
+        "generation_tokens_per_second": 51.07,
+        "input_tokens": 26712,
+        "output_tokens": 154,
+        "prompt_eval_duration": 53.29,
+        "prompt_tokens": 26712,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "prompt_tokens_per_second": 501.29,
+        "time_to_first_token": 53.29,
+        "total_time": 56.3,
+        "total_tokens": 26866
+      }
+    },
+    {
+      "elapsed": 3.2641990830306895,
+      "finish_reason": "stop",
+      "label": "lane1-followup",
+      "ok": true,
+      "text": "`Affine4KVCache.attention` handles **Metal kernel compilation or execution failures**. When the native fused attention kernel (e.g., `_mpp_attention_kernel` or `_fused_quantize_kernel`) throws a `RuntimeError` or `ValueError` \u2014 excluding critical Metal command-buffer errors, which re-raise immediately \u2014 the method catches the exception, marks that kernel signature as unlaunchable (cached in dictionaries like `_NATIVE_LAUNCHABLE`), and falls back to the portable attention path, ensuring inference continues without the optimized kernel.",
+      "usage": {
+        "completion_tokens": 110,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "generation_duration": 2.16,
+        "generation_tokens_per_second": 50.94,
+        "input_tokens": 26899,
+        "output_tokens": 110,
+        "prompt_eval_duration": 1.09,
+        "prompt_tokens": 26899,
+        "prompt_tokens_details": {
+          "cached_tokens": 26707
+        },
+        "prompt_tokens_per_second": 175.92,
+        "time_to_first_token": 1.09,
+        "total_time": 3.25,
+        "total_tokens": 27009
+      }
+    },
+    {
+      "elapsed": 49.44346562499413,
+      "finish_reason": "stop",
+      "label": "lane2-fresh",
+      "ok": true,
+      "text": "**1. `main()` (CLI entry point)** \u2014 Parses arguments, dispatches to subcommands (`serve`, `launch`, `start`/`stop`/`restart`, `diagnose`, `cluster`), and routes execution.\n\n**2. `launch_command()` (integration launcher)** \u2014 Resolves server settings, selects a model (interactive or explicit), validates it, builds an `IntegrationContext`, and calls `integration.launch()` to start an external tool (Claude Code, Codex, etc.) against the running oMLX server.\n\n**3. `EngineCore` (inference engine)** \u2014 Manages the continuous-batching generation loop: request admission, scheduler stepping on a dedicated MLX executor thread, output streaming, memory-pressure aborts, and model ownership lifecycle.",
+      "usage": {
+        "completion_tokens": 162,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "generation_duration": 3.15,
+        "generation_tokens_per_second": 51.47,
+        "input_tokens": 23722,
+        "output_tokens": 162,
+        "prompt_eval_duration": 46.29,
+        "prompt_tokens": 23722,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "prompt_tokens_per_second": 512.51,
+        "time_to_first_token": 46.29,
+        "total_time": 49.43,
+        "total_tokens": 23884
+      }
+    },
+    {
+      "elapsed": 2.620193417009432,
+      "finish_reason": "stop",
+      "label": "lane2-followup",
+      "ok": true,
+      "text": "When the `launch` command encounters a `--` separator followed by arguments intended for the external tool (not oMLX), `main()` splits `argv` at that separator **before** calling `parse_known_args()`. Without this, `parse_known_args()` inconsistently retains `--` in parsed args, making it impossible to distinguish the separator from a tool-intended flag afterward.",
+      "usage": {
+        "completion_tokens": 79,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "generation_duration": 1.52,
+        "generation_tokens_per_second": 51.83,
+        "input_tokens": 23917,
+        "output_tokens": 79,
+        "prompt_eval_duration": 1.09,
+        "prompt_tokens": 23917,
+        "prompt_tokens_details": {
+          "cached_tokens": 23717
+        },
+        "prompt_tokens_per_second": 184.22,
+        "time_to_first_token": 1.09,
+        "total_time": 2.61,
+        "total_tokens": 23996
+      }
+    },
+    {
+      "elapsed": 49.701908624963835,
+      "finish_reason": "stop",
+      "label": "lane3-fresh",
+      "ok": true,
+      "text": "The three most central abstractions are:\n\n1. **`EnginePool`** \u2014 the top-level orchestrator managing multiple model engines with LRU eviction, memory admission control, model discovery, and dynamic loading/unloading.\n\n2. **`EngineEntry`** \u2014 a dataclass capturing per-model state (path, type, size, engine instance, pinning, load status), serving as the pool's bookkeeping unit.\n\n3. **`EngineCore`** \u2014 the synchronous engine lifecycle manager handling request processing, streaming output, teardown, GPU/MLX resource cleanup, and scheduler coordination.",
+      "usage": {
+        "completion_tokens": 122,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "generation_duration": 2.38,
+        "generation_tokens_per_second": 51.18,
+        "input_tokens": 24354,
+        "output_tokens": 122,
+        "prompt_eval_duration": 47.29,
+        "prompt_tokens": 24354,
+        "prompt_tokens_details": {
+          "cached_tokens": 28
+        },
+        "prompt_tokens_per_second": 514.39,
+        "time_to_first_token": 47.29,
+        "total_time": 49.67,
+        "total_tokens": 24476
+      }
+    },
+    {
+      "elapsed": 2.5768739999621175,
+      "finish_reason": "stop",
+      "label": "lane3-followup",
+      "ok": true,
+      "text": "**`EnginePool` handles memory exhaustion during model loading.** When a new model's `estimated_size` would exceed the process memory ceiling, it performs LRU-based eviction of idle, non-pinned models before attempting the load. If eviction still cannot free enough memory, it raises `InsufficientMemoryError`, preventing overcommit that would crash the Metal GPU allocator or trigger an OS-level OOM kill.",
+      "usage": {
+        "completion_tokens": 81,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "generation_duration": 1.59,
+        "generation_tokens_per_second": 50.98,
+        "input_tokens": 24509,
+        "output_tokens": 81,
+        "prompt_eval_duration": 0.98,
+        "prompt_tokens": 24509,
+        "prompt_tokens_details": {
+          "cached_tokens": 24349
+        },
+        "prompt_tokens_per_second": 163.83,
+        "time_to_first_token": 0.98,
+        "total_time": 2.57,
+        "total_tokens": 24590
+      }
+    },
+    {
+      "elapsed": 44.78365570801543,
+      "finish_reason": "stop",
+      "label": "lane4-fresh",
+      "ok": true,
+      "text": "**1. `get_engine`** \u2014 The primary entry point that retrieves or loads a model's inference engine, orchestrating memory admission, LRU eviction, and runtime-settings reloads.\n\n**2. `acquire` / `release_engine`** \u2014 An async context manager and its counterpart that manage atomic in-use leases, preventing engines from being evicted mid-request.\n\n**3. `_load_engine` / `_unload_engine`** \u2014 The internal machinery that constructs or tears down engines (batched, VLM, distributed, Splash), including memory settle barriers and cache cleanup.",
+      "usage": {
+        "completion_tokens": 119,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "generation_duration": 2.31,
+        "generation_tokens_per_second": 51.42,
+        "input_tokens": 21722,
+        "output_tokens": 119,
+        "prompt_eval_duration": 42.46,
+        "prompt_tokens": 21722,
+        "prompt_tokens_details": {
+          "cached_tokens": 28
+        },
+        "prompt_tokens_per_second": 510.94,
+        "time_to_first_token": 42.46,
+        "total_time": 44.77,
+        "total_tokens": 21841
+      }
+    },
+    {
+      "elapsed": 2.4569058750057593,
+      "finish_reason": "stop",
+      "label": "lane4-followup",
+      "ok": true,
+      "text": "**`get_engine` handles `InsufficientMemoryError`**: when admitting a model would exceed the memory ceiling and no non-pinned LRU victim can be evicted to free enough space. It distinguishes this from `ModelTooLargeError` (the model alone exceeds the ceiling) and raises with advice like \"unload another model,\" including whether the binding constraint is static or dynamic.",
+      "usage": {
+        "completion_tokens": 78,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "generation_duration": 1.52,
+        "generation_tokens_per_second": 51.48,
+        "input_tokens": 21874,
+        "output_tokens": 78,
+        "prompt_eval_duration": 0.93,
+        "prompt_tokens": 21874,
+        "prompt_tokens_details": {
+          "cached_tokens": 21717
+        },
+        "prompt_tokens_per_second": 168.61,
+        "time_to_first_token": 0.93,
+        "total_time": 2.45,
+        "total_tokens": 21952
+      }
+    }
+  ]
+}
