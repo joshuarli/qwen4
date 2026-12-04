@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 import queue
 import re
 import shutil
 import signal
+import statistics
 import subprocess
 import sys
 import threading
@@ -15,6 +17,9 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from grading import Grader, patch_text, snapshot
+from telemetry import inference_intervals, memory_summary, overlap_seconds
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
@@ -32,6 +37,9 @@ SOURCE_REPO = Path.home() / "repos" / "pytest-parallel"
 SOURCE_REV = "e978e89"
 BASE_FIXTURE = ROOT / "tasks" / "base" / "pytest-parallel"
 RESULTS = ROOT / "results"
+WORKSPACES = WORK / "workspaces"
+CORPUS = WORK / "src" / "omlx" / "omlx"
+LONGCTX_CHARS = 104_000
 
 
 def write_json(path: Path, value) -> None:
@@ -323,7 +331,7 @@ def run_pi(role: str, worker: int, cwd: Path, prompt: str, outdir: Path, timeout
     with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open("w", encoding="utf-8") as stderr:
         env = clean_env()
         env["PI_CODING_AGENT_DIR"] = str(ROOT / "pi-agents" / f"w{worker}")
-        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=stderr, text=True, bufsize=1, start_new_session=True)
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=stderr, text=True, bufsize=1, start_new_session=True)
         assert proc.stdout is not None
         def drain():
             for line in proc.stdout:
@@ -409,11 +417,11 @@ def tasks_manifest() -> list[dict]:
       {"id":"s1-entry-scheduling","role":"scout","prompt":common+" Trace how `pytest -j 2` goes from CLI option registration through planning to worker assignment. Name exact files, symbols, and the most relevant regression tests. End with a concise FINAL ANSWER section.", "required":["src/pytest_parallel/plugin.py","pytest_addoption","pytest_runtestloop","src/pytest_parallel/coordinator.py","Coordinator","assign_units","tests/test_campaign.py"]},
       {"id":"s2-lpt-groups","role":"scout","prompt":common+" Locate the implementation and tests for count-balanced LPT scheduling and transitive file-group merging. Explain ordering and tie-breaking precisely, with exact files/symbols. End with a concise FINAL ANSWER section.", "required":["src/pytest_parallel/scheduling.py","merge_units","assign_units","weight","ordinal","tests/test_partition.py"]},
       {"id":"s3-network","role":"scout","prompt":common+" Explain how network isolation is restricted to parallel workers, how loopback and local exceptions work, and which tests prove it. Use exact files/symbols. End with a concise FINAL ANSWER section.", "required":["src/pytest_parallel/network.py","network_blocked","enable_network","loopback","tests/test_integration.py"]},
-      {"id":"s4-worker-reconcile","role":"scout","prompt":common+" Identify how malformed or truncated worker JSONL and premature worker exits are reconciled so they cannot produce false-green test runs. Cite exact implementation and regression tests. End with a concise FINAL ANSWER section.", "required":["src/pytest_parallel/coordinator.py","_reconcile_worker","malformed JSON","truncated JSONL","tests/test_p0_correctness.py"]},
-      {"id":"m1-weight-zero","role":"mechanic","defect":True,"prompt":common+" Fix this input-validation defect and add a regression test in the appropriate existing test file: `pytest_parallel_file_weight` returning zero must be rejected with `pytest.UsageError`, just like negative, NaN, and infinite values. Currently zero is incorrectly accepted. Run a focused test and report proof.", "check":["tests/test_partition.py"]},
-      {"id":"m2-lpt-order","role":"mechanic","defect":True,"prompt":common+" Fix deterministic scheduling and add a regression test in the appropriate existing test file: count-balanced assignment must use LPT, sorting unpinned units by descending weight with collection ordinal as the tie-breaker, then restore ordinal order inside each worker. Currently ascending weight is used. Run a focused test and report proof.", "check":["tests/test_partition.py"]},
-      {"id":"m3-group-merge","role":"mechanic","defect":True,"prompt":common+" Fix duplicate/group handling and add a regression test in the appropriate existing test file: files sharing a group name must merge into one transitive scheduling unit, including a chain a+b and b+c. Currently group merging is broken. Run a focused test and report proof.", "check":["tests/test_partition.py"]},
-      {"id":"m4-group-whitespace","role":"mechanic","defect":True,"prompt":common+" Fix this input-validation defect and add a regression test in the appropriate existing test file: whitespace-only group names returned by `pytest_parallel_file_groups` must be rejected with `pytest.UsageError`; valid names are stripped before use. Currently whitespace-only names are accepted. Run a focused test and report proof.", "check":["tests/test_partition.py"]},
+      {"id":"s4-worker-reconcile","role":"scout","prompt":common+" Identify how malformed or truncated worker JSONL and premature worker exits are reconciled so they cannot produce false-green test runs. Cite exact implementation and regression tests. End with a concise FINAL ANSWER section.", "required":["src/pytest_parallel/coordinator.py","_reconcile_worker","protocol_errors","tests/test_p0_correctness.py"]},
+      {"id":"m1-weight-zero","role":"mechanic","defect":True,"prompt":common+" Fix this input-validation defect and add a regression test in the appropriate existing test file: `pytest_parallel_file_weight` returning zero must be rejected with `pytest.UsageError`, just like negative, NaN, and infinite values. Currently zero is incorrectly accepted. Run a focused test and report proof."},
+      {"id":"m2-lpt-order","role":"mechanic","defect":True,"prompt":common+" Fix deterministic scheduling and add a regression test in the appropriate existing test file: count-balanced assignment must use LPT, sorting unpinned units by descending weight with collection ordinal as the tie-breaker, then restore ordinal order inside each worker. Currently ascending weight is used. Run a focused test and report proof."},
+      {"id":"m3-group-merge","role":"mechanic","defect":True,"prompt":common+" Fix duplicate/group handling and add a regression test in the appropriate existing test file: files sharing a group name must merge into one transitive scheduling unit, including a chain a+b and b+c. Currently group merging is broken. Run a focused test and report proof."},
+      {"id":"m4-group-whitespace","role":"mechanic","defect":True,"prompt":common+" Fix this input-validation defect and add a regression test in the appropriate existing test file: whitespace-only group names returned by `pytest_parallel_file_groups` must be rejected with `pytest.UsageError`; valid names are stripped before use. Currently whitespace-only names are accepted. Run a focused test and report proof."},
     ]
 
 
@@ -430,46 +438,23 @@ def copy_fixture(dest: Path, task_id: str) -> None:
     shutil.copytree(BASE_FIXTURE, dest, symlinks=False)
     if task_id.startswith("m"):
         inject_defect(task_id, dest)
+    snapshot(dest)
 
 
-def run_existing_tests(cwd: Path, names: list[str], log: Path) -> tuple[bool, str]:
-    env = dict(os.environ)
-    env["PYTHONPATH"] = "src"
-    cmd = [str(TASK_PY), "-m", "pytest", "-p", "no:parallel", "-q", *names]
-    with log.open("w", encoding="utf-8") as stream:
-        proc = subprocess.run(cmd, cwd=cwd, env=env, text=True, stdout=stream, stderr=subprocess.STDOUT, timeout=120)
-    return proc.returncode == 0, cmd_repr(cmd)
-
-
-def cmd_repr(cmd: list[str]) -> str:
-    return " ".join(cmd)
-
-
-def custom_mechanic_check(task_id: str, cwd: Path) -> tuple[bool, str]:
-    proc = subprocess.run([str(TASK_PY), str(ROOT / "mechanic_check.py"), task_id, str(cwd)], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
-    detail = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else f"exit {proc.returncode}"
-    return proc.returncode == 0, detail
+def grader() -> Grader:
+    return Grader(task_python=TASK_PY, mechanic_check=ROOT / "mechanic_check.py", pristine=BASE_FIXTURE, scratch=WORK / "tmp")
 
 
 def evaluate_task(task: dict, cwd: Path, pi_result: dict, outdir: Path) -> dict:
-    if task["role"] == "scout":
-        text = pi_result.get("final_text", "")
-        lower = text.lower()
-        missing = [token for token in task["required"] if token.lower() not in lower]
-        path_citations = len(re.findall(r"(?:src|tests)/[^\s,`)]+", text))
-        accepted = not missing and path_citations >= 4 and not pi_result.get("timed_out") and not pi_result.get("turn_exceeded")
-        return {"accepted": accepted, "missing": missing, "path_citations": path_citations, "kind": "scout-static"}
     if pi_result.get("timed_out") or pi_result.get("turn_exceeded"):
         return {"accepted": False, "error": "timeout or turn limit"}
-    ok, detail = custom_mechanic_check(task["id"], cwd)
-    test_logs = []
-    tests_ok = True
-    for index, names in enumerate(task.get("check", [])):
-        one_ok, cmd = run_existing_tests(cwd, [names], outdir / f"eval-pytest-{index}.log")
-        test_logs.append({"cmd": cmd, "ok": one_ok})
-        tests_ok = tests_ok and one_ok
-    accepted = bool(ok and tests_ok)
-    return {"accepted": accepted, "custom": detail, "tests": test_logs, "kind": "mechanic-external"}
+    if task["role"] == "scout":
+        return grader().scout(task["required"], pi_result.get("final_text", ""))
+    defective = outdir / "defective"
+    if defective.exists():
+        shutil.rmtree(defective)
+    copy_fixture(defective, task["id"])
+    return grader().mechanic(task["id"], cwd, defective, outdir)
 
 
 def monitor_system(stop: threading.Event, path: Path, interval: float = 5.0) -> None:
@@ -477,7 +462,9 @@ def monitor_system(stop: threading.Event, path: Path, interval: float = 5.0) -> 
         while not stop.is_set():
             record = {"time": time.time()}
             for name, cmd in {
-                "vm_stat": ["vm_stat"], "swap": ["/usr/sbin/sysctl", "vm.swapusage"], "memory_pressure": ["memory_pressure"],
+                "vm_stat": ["vm_stat"], "swap": ["/usr/sbin/sysctl", "vm.swapusage"],
+                "pressure_level": ["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
+                "load": ["/usr/sbin/sysctl", "-n", "vm.loadavg"], "thermal": ["pmset", "-g", "therm"],
             }.items():
                 try:
                     record[name] = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3).stdout.strip()
@@ -487,6 +474,7 @@ def monitor_system(stop: threading.Event, path: Path, interval: float = 5.0) -> 
             if pid:
                 try:
                     record["server_rss_kb"] = int(subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], text=True, stdout=subprocess.PIPE).stdout.strip())
+                    record["server_footprint"] = subprocess.run(["/usr/bin/footprint", str(pid)], text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10).stdout[:600]
                 except Exception:
                     pass
             stream.write(json.dumps(record) + "\n")
@@ -494,16 +482,19 @@ def monitor_system(stop: threading.Event, path: Path, interval: float = 5.0) -> 
             stop.wait(interval)
 
 
-def run_condition(concurrency: int, repetition: int, run_id: str) -> dict:
+def run_condition(concurrency: int, repetition: int, run_id: str, require_server: bool = True) -> dict:
     prepare_fixture()
     condition_dir = RESULTS / run_id / f"rep{repetition}" / f"c{concurrency}"
     condition_dir.mkdir(parents=True, exist_ok=True)
     tasks = tasks_manifest()
-    order = tasks if repetition == 1 else list(reversed(tasks))
+    scouts, mechanics = tasks[:4], tasks[4:]
+    order = [task for pair in zip(scouts, mechanics) for task in pair]
+    if repetition == 2:
+        order.reverse()
     attempts = []
     for task in order:
         key = task["id"]
-        cwd = condition_dir / "work" / key
+        cwd = WORKSPACES / run_id / f"rep{repetition}-c{concurrency}" / key
         copy_fixture(cwd, key)
         attempts.append({"task": task, "cwd": cwd, "outdir": condition_dir / "attempts" / key})
     write_json(condition_dir / "attempt-plan.json", [{"task": a["task"], "cwd": str(a["cwd"])} for a in attempts])
@@ -524,7 +515,12 @@ def run_condition(concurrency: int, repetition: int, run_id: str) -> dict:
             except queue.Empty:
                 return
             task = attempt["task"]
+            if require_server and not server_pid():
+                raise RuntimeError("serving process died; condition is incomplete")
+            dispatched = time.monotonic() - first_dispatch
             result = run_pi(task["role"], index, attempt["cwd"], task["prompt"], attempt["outdir"], timeout_s=480, turn_limit=20)
+            result["dispatch_offset"] = dispatched
+            (attempt["outdir"] / "patch.diff").write_text(patch_text(attempt["cwd"]), encoding="utf-8")
             with results_lock:
                 results[task["id"]] = {"task": task, "pi": result, "cwd": str(attempt["cwd"]), "outdir": str(attempt["outdir"])}
             work.task_done()
@@ -554,7 +550,13 @@ def run_condition(concurrency: int, repetition: int, run_id: str) -> dict:
 
 
 def warm_server(timeout: int = 600) -> dict:
-    return chat_request("Reply with exactly: ready", "warmup", timeout=timeout)
+    return chat_request([{"role": "user", "content": "Reply with exactly: ready"}], "warmup", timeout=timeout)
+
+
+def restart_with_empty_cache(mtp: str) -> int:
+    cmd_stop(argparse.Namespace())
+    shutil.rmtree(ROOT / "omlx-state" / "cache", ignore_errors=True)
+    return cmd_start(argparse.Namespace(mtp=mtp, wait=600))
 
 
 def measurement_preflight() -> dict:
@@ -569,10 +571,9 @@ def measurement_preflight() -> dict:
     try:
         swap = subprocess.run(["/usr/sbin/sysctl", "vm.swapusage"], text=True, stdout=subprocess.PIPE, timeout=5).stdout
         result["swap"] = swap.strip()
-        result["checks"]["no_initial_swap"] = "used = 0.00M" in swap
     except Exception as exc:
-        result["checks"]["no_initial_swap"] = False
         result["swap_error"] = str(exc)
+    result["loadavg"] = os.getloadavg()
     free_gb = shutil.disk_usage(REPO).free / (1024 ** 3)
     result["free_gb"] = free_gb
     result["checks"]["disk_gt_30gb"] = free_gb > 30
@@ -583,6 +584,9 @@ def measurement_preflight() -> dict:
 
 def cmd_benchmark(args) -> int:
     write_pi_agents(workers=4)
+    status = restart_with_empty_cache(args.mtp)
+    if status:
+        return status
     preflight = measurement_preflight()
     write_json(ROOT / "evidence" / f"preflight-c{args.concurrency}-r{args.repetition}.json", preflight)
     if not preflight["ok"]:
@@ -625,12 +629,8 @@ def cmd_models_probe(args) -> int:
     return 0
 
 
-def percentile(values: list[float], fraction: float) -> float | None:
-    if not values:
-        return None
-    values = sorted(values)
-    index = int(round((len(values) - 1) * fraction))
-    return values[index]
+def median(values: list[float]) -> float | None:
+    return statistics.median(values) if values else None
 
 
 def cmd_analyze(args) -> int:
@@ -639,12 +639,19 @@ def cmd_analyze(args) -> int:
     for path in sorted(RESULTS.glob("*/rep*/c*/results.json")):
         summary = read_json(path)
         summaries.append(summary)
+        intervals = [i for a in summary["attempts"].values()
+                     for i in inference_intervals(Path(a["outdir"]) / "pi.jsonl", a["pi"]["dispatch_offset"])]
+        summary["inference_overlap_seconds"] = overlap_seconds(intervals)
+        summary["memory"] = memory_summary(path.parent / "monitor.jsonl")
         for task_id, attempt in sorted(summary["attempts"].items()):
             pi = attempt["pi"]
             evaluation = summary["evaluations"].get(task_id, {})
             rows.append({
                 "run_id": summary["run_id"], "repetition": summary["repetition"], "concurrency": summary["concurrency"],
                 "task": task_id, "role": attempt["task"]["role"], "accepted": evaluation.get("accepted", False),
+                "queue_wait": pi.get("dispatch_offset"), "first_generated": pi.get("first_generated_elapsed"),
+                "first_tool": pi.get("first_tool_elapsed"), "tool_seconds": pi.get("tool_seconds"),
+                "reasoning_tokens": pi.get("usage", {}).get("reasoning"),
                 "elapsed": pi.get("elapsed"), "timed_out": pi.get("timed_out"), "turn_exceeded": pi.get("turn_exceeded"),
                 "assistant_turns": pi.get("assistant_turns"), "input_tokens": pi.get("usage", {}).get("input"),
                 "output_tokens": pi.get("usage", {}).get("output"), "cache_read_tokens": pi.get("usage", {}).get("cacheRead"),
@@ -668,13 +675,18 @@ def cmd_analyze(args) -> int:
             role_rows = [row for row in condition_rows if row["role"] == role]
             role_counts[role] = {
                 "accepted": sum(1 for row in role_rows if row["accepted"]), "total": len(role_rows),
-                "median_seconds": percentile([float(row["elapsed"]) for row in role_rows if row["elapsed"] is not None], 0.5),
+                "median_seconds": median([row["elapsed"] for row in role_rows]),
+                "worst_seconds": max((row["elapsed"] for row in role_rows), default=None),
+                "median_success_seconds": median([row["elapsed"] for row in role_rows if row["accepted"]]),
             }
         conditions[str(concurrency)] = {
             "repetitions": len(items), "accepted": accepted, "total": len(condition_rows),
             "mean_verified_tasks_per_hour": mean_throughput,
             "speedup_vs_serial": mean_throughput / serial_mean if serial_mean else None,
             "roles": role_counts,
+            "agent_loop_seconds": [x["agent_loop_elapsed_seconds"] for x in items],
+            "inference_overlap_seconds": [x["inference_overlap_seconds"] for x in items],
+            "memory": [x["memory"] for x in items],
             "timeouts": sum(1 for row in condition_rows if row["timed_out"]),
             "turn_exceeded": sum(1 for row in condition_rows if row["turn_exceeded"]),
             "retries": sum(int(row["retries"] or 0) for row in condition_rows),
@@ -690,6 +702,10 @@ def cmd_analyze(args) -> int:
             "median_mechanic_le_300s": (condition["roles"]["mechanic"]["median_seconds"] or 999999) <= 300,
             "throughput_target": True if c == 1 else (condition["speedup_vs_serial"] or 0) >= (1.25 if c == 2 else 1.5),
         }
+        if "1" in conditions:
+            serial = conditions["1"]
+            gates[concurrency]["at_most_one_more_failure_than_serial"] = (
+                condition["total"] - condition["accepted"] <= serial["total"] - serial["accepted"] + 1)
         if c == 4 and "2" in conditions and conditions["2"]["mean_verified_tasks_per_hour"]:
             gates[concurrency]["at_least_1_15x_c2"] = condition["mean_verified_tasks_per_hour"] / conditions["2"]["mean_verified_tasks_per_hour"] >= 1.15
     outdir = ROOT / "analysis"
@@ -706,61 +722,60 @@ def cmd_analyze(args) -> int:
     return 0
 
 
-def longctx_inputs(count: int = 4) -> list[str]:
-    prepare_fixture()
-    files = sorted((BASE_FIXTURE / "src" / "pytest_parallel").glob("*.py")) + [BASE_FIXTURE / "tests" / "test_partition.py", BASE_FIXTURE / "tests" / "test_campaign.py"]
-    blobs = []
-    for path in files:
-        blobs.append(f"\n\n### {path.relative_to(BASE_FIXTURE)}\n" + path.read_text(encoding="utf-8"))
-    full = "".join(blobs)
-    target = 104000
-    while len(full) < target + 20000:
-        full += full
-    contexts = []
-    for index in range(count):
-        offset = (len(full) // count) * index
-        rotated = full[offset:] + full[:offset]
-        contexts.append(rotated[:target])
-    return contexts
+def longctx_inputs(lanes: int = 4) -> list[str]:
+    corpus = "".join(f"\n\n### {path.relative_to(CORPUS)}\n" + path.read_text(encoding="utf-8")
+                     for path in sorted(CORPUS.glob("*.py")))
+    if len(corpus) < lanes * LONGCTX_CHARS:
+        raise RuntimeError(f"corpus too small for {lanes} distinct lanes: {len(corpus)} characters")
+    return [corpus[i * LONGCTX_CHARS:(i + 1) * LONGCTX_CHARS] for i in range(lanes)]
 
 
-def chat_request(context: str, label: str, timeout: int = 600) -> dict:
-    body = {"model": MODEL_ID, "messages": [
-        {"role": "system", "content": "You are a precise coding assistant."},
-        {"role": "user", "content": "Read this representative pytest-parallel source context. Then identify the symbols responsible for static shard assignment and worker reconciliation, and answer in at most 150 words.\n" + context},
-    ], "max_tokens": 384, "temperature": 1.0, "top_p": 0.95, "top_k": 20}
+def chat_request(messages: list[dict], label: str, timeout: int = 600) -> dict:
+    body = {"model": MODEL_ID, "messages": messages, "max_tokens": 1024, "temperature": 1.0, "top_p": 0.95, "top_k": 20,
+            "chat_template_kwargs": {"enable_thinking": False}}
     start = time.monotonic()
     try:
         response = url_json("/chat/completions", timeout=timeout, method="POST", body=body)
-        elapsed = time.monotonic() - start
-        return {"label": label, "ok": True, "elapsed": elapsed, "usage": response.get("usage"), "finish_reason": (response.get("choices") or [{}])[0].get("finish_reason"), "text": ((response.get("choices") or [{}])[0].get("message") or {}).get("content", "")[:1000]}
+        choice = (response.get("choices") or [{}])[0]
+        return {"label": label, "ok": True, "elapsed": time.monotonic() - start, "usage": response.get("usage"),
+                "finish_reason": choice.get("finish_reason"), "text": (choice.get("message") or {}).get("content") or ""}
     except Exception as exc:
         return {"label": label, "ok": False, "elapsed": time.monotonic() - start, "error": f"{type(exc).__name__}: {exc}"}
 
 
+def longctx_lane(context: str, index: int) -> list[dict]:
+    messages = [{"role": "system", "content": "You are a precise coding assistant."},
+                {"role": "user", "content": "Read this source. Name its three most central functions or classes in at most 100 words.\n" + context}]
+    first = chat_request(messages, f"lane{index + 1}-fresh")
+    if not first["ok"]:
+        return [first]
+    messages += [{"role": "assistant", "content": first["text"]},
+                 {"role": "user", "content": "For the first symbol you named, describe one failure it handles, in at most 80 words."}]
+    return [first, chat_request(messages, f"lane{index + 1}-followup")]
+
+
 def cmd_longctx(args) -> int:
-    contexts = longctx_inputs(max(4, args.concurrency))
+    status = restart_with_empty_cache(args.mtp)
+    if status:
+        return status
+    warm_server()
+    contexts = longctx_inputs(4)
     outdir = RESULTS / f"longctx-c{args.concurrency}-{int(time.time())}"
     outdir.mkdir(parents=True, exist_ok=True)
-    write_json(outdir / "inputs.json", [{"lane": i + 1, "characters": len(contexts[i]), "estimated_tokens": len(contexts[i]) // 4} for i in range(args.concurrency)])
+    stop_monitor = threading.Event()
+    monitor_thread = threading.Thread(target=monitor_system, args=(stop_monitor, outdir / "monitor.jsonl", 2.0), daemon=True)
+    monitor_thread.start()
     start = time.monotonic()
-    results = []
-    if args.concurrency == 1:
-        results.append(chat_request(contexts[0], "lane1"))
-    else:
-        lock = threading.Lock()
-        def one(index):
-            result = chat_request(contexts[index], f"lane{index + 1}")
-            with lock:
-                results.append(result)
-        threads = [threading.Thread(target=one, args=(i,)) for i in range(args.concurrency)]
-        for thread in threads: thread.start()
-        for thread in threads: thread.join()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as pool:
+        lanes = list(pool.map(longctx_lane, contexts, range(len(contexts))))
     elapsed = time.monotonic() - start
-    result = {"concurrency": args.concurrency, "elapsed": elapsed, "results": sorted(results, key=lambda x: x["label"]), "ok": all(x.get("ok") for x in results)}
-    write_json(outdir / "results.json", result)
-    print(json.dumps({"concurrency": args.concurrency, "elapsed": elapsed, "ok": result["ok"], "outdir": str(outdir)}, indent=2))
-    return 0 if result["ok"] else 1
+    stop_monitor.set()
+    monitor_thread.join(15)
+    results = [r for lane in lanes for r in lane]
+    ok = all(r["ok"] for r in results)
+    write_json(outdir / "results.json", {"kind": "serving stress probe", "concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "results": results})
+    print(json.dumps({"concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "outdir": str(outdir)}, indent=2))
+    return 0 if ok else 1
 
 
 def cmd_host(args) -> int:
@@ -793,11 +808,13 @@ def main() -> int:
     sub.add_parser("analyze").set_defaults(fn=cmd_analyze)
     p = sub.add_parser("longctx")
     p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
+    p.add_argument("--mtp", choices=["on", "off"], default="off")
     p.set_defaults(fn=cmd_longctx)
     p = sub.add_parser("benchmark")
     p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
     p.add_argument("--repetition", type=int, choices=[1, 2], required=True)
     p.add_argument("--run-id", default="primary")
+    p.add_argument("--mtp", choices=["on", "off"], default="off")
     p.set_defaults(fn=cmd_benchmark)
     args = parser.parse_args()
     return args.fn(args)

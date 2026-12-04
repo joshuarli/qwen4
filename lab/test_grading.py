@@ -1,0 +1,82 @@
+from pathlib import Path
+
+import pytest
+
+import lab
+from grading import SOURCE_FILE, TEST_FILE, snapshot
+
+NEW_TEST = """
+
+def test_zero_weight_is_rejected():
+    from pytest_parallel.scheduling import validate_weight
+
+    with pytest.raises(pytest.UsageError):
+        validate_weight(0.0, Path('z.py'))
+"""
+
+
+@pytest.fixture
+def attempt(tmp_path: Path):
+    cwd = tmp_path / "work"
+    lab.copy_fixture(cwd, "m1-weight-zero")
+    return cwd, tmp_path / "attempts" / "m1" / "evaluation"
+
+
+def grade(cwd: Path, outdir: Path) -> dict:
+    task = next(t for t in lab.tasks_manifest() if t["id"] == "m1-weight-zero")
+    return lab.evaluate_task(task, cwd, {"final_text": ""}, outdir)
+
+
+def fix(cwd: Path) -> None:
+    lab.replace_once(cwd / SOURCE_FILE, "weight < 0.0", "weight <= 0.0")
+
+
+def test_fix_with_regression_test_is_accepted_into_a_fresh_output_directory(attempt):
+    cwd, outdir = attempt
+    fix(cwd)
+    with (cwd / TEST_FILE).open("a") as stream:
+        stream.write(NEW_TEST)
+    result = grade(cwd, outdir)
+    assert result["accepted"], result
+
+
+def test_fix_without_regression_test_is_rejected(attempt):
+    cwd, outdir = attempt
+    fix(cwd)
+    assert grade(cwd, outdir)["checks"]["test_added"] is False
+
+
+def test_gutted_tests_and_unrelated_edits_are_rejected(attempt):
+    cwd, outdir = attempt
+    fix(cwd)
+    (cwd / TEST_FILE).write_text("def test_nothing():\n    pass\n")
+    (cwd / "README.md").write_text("rewritten\n")
+    result = grade(cwd, outdir)
+    assert not result["accepted"]
+    assert not result["checks"]["only_task_files_changed"]
+    assert not result["checks"]["test_added"]
+
+
+def test_agent_git_commands_cannot_reach_the_experiment_repository(tmp_path: Path):
+    snapshot_dir = tmp_path / "w"
+    snapshot_dir.mkdir()
+    (snapshot_dir / "a.txt").write_text("a\n")
+    snapshot(snapshot_dir)
+    assert (snapshot_dir / ".git").is_dir()
+
+
+def test_scout_citation_must_resolve_in_the_snapshot():
+    lab.prepare_fixture()
+    required = ["merge_units"]
+    good = lab.grader().scout(required, "merge_units in src/pytest_parallel/scheduling.py:80")
+    bad = lab.grader().scout(required, "merge_units in src/pytest_parallel/groups.py")
+    beyond = lab.grader().scout(required, "merge_units in src/pytest_parallel/scheduling.py:99999")
+    assert good["accepted"]
+    assert bad["invalid_citations"] == ["src/pytest_parallel/groups.py"]
+    assert not beyond["accepted"]
+
+
+def test_long_context_lanes_are_distinct_real_source():
+    contexts = lab.longctx_inputs(4)
+    assert len({c[:2000] for c in contexts}) == 4
+    assert all(len(c) == lab.LONGCTX_CHARS for c in contexts)
