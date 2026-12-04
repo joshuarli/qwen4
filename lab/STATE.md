@@ -54,3 +54,10 @@ Planned mechanics (planted defects in copies):
 - Do not use pi-subagent-bridge. Do not edit `~/usr` or original repos. Do not commit secrets. No cloud baseline. Do not terminate unrelated processes. Use POSIX shell, `rg`/`fd`, `jaq` for JSON/YAML if needed.
 - Must run `standards select --base <revision before work>` and apply coding standards gate before reporting done. Initial commit before experiment work was `39dd4e9`.
 - Commit as you go with Conventional Commits. No remote is configured, so note unpushed state.
+
+## Download/kernel status update
+
+- `hf_transfer` is not supported by huggingface-hub 2.5 (`HF_HUB_ENABLE_HF_TRANSFER` constant absent). `aria2c` is installed at `/opt/homebrew/bin/aria2c`; a bounded one-file test is in `.work/tmp/aria-test` to decide whether to replace the slow xet snapshot download. Current unauthenticated xet snapshot is very slow: about 7 GiB of 32.8 GiB after ~35 minutes. Incomplete data is under `lab/models/Qwen4-35B-A3B-oQ4e-mtp/.cache/huggingface/download`.
+- Direct single-range urllib speed test was only ~1.38 MB/s per connection, so parallel ranged download is necessary.
+- Metal toolchain download is `e996cd`, log `lab/evidence/metal-toolchain.log`, about 230/839 MiB when last checked. After it finishes retry `cd .work/src/omlx && PATH=/Users/josh/d/qwen-experiment/.work/venv-omlx/bin:$PATH make kernels PYTHON=/Users/josh/d/qwen-experiment/.work/venv-omlx/bin/python`; capture `native_kernel_status()`.
+- Pi custom-provider configuration is proven parseable; no-server attempts produce connection errors and retries. Use `PI_CODING_AGENT_DIR` env, not CLI.
