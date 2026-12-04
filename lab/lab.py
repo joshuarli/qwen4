@@ -639,6 +639,63 @@ def cmd_analyze(args) -> int:
     return 0
 
 
+def longctx_inputs(count: int = 4) -> list[str]:
+    prepare_fixture()
+    files = sorted((BASE_FIXTURE / "src" / "pytest_parallel").glob("*.py")) + [BASE_FIXTURE / "tests" / "test_partition.py", BASE_FIXTURE / "tests" / "test_campaign.py"]
+    blobs = []
+    for path in files:
+        blobs.append(f"\n\n### {path.relative_to(BASE_FIXTURE)}\n" + path.read_text(encoding="utf-8"))
+    full = "".join(blobs)
+    target = 104000
+    while len(full) < target + 20000:
+        full += full
+    contexts = []
+    for index in range(count):
+        offset = (len(full) // count) * index
+        rotated = full[offset:] + full[:offset]
+        contexts.append(rotated[:target])
+    return contexts
+
+
+def chat_request(context: str, label: str, timeout: int = 600) -> dict:
+    body = {"model": MODEL_ID, "messages": [
+        {"role": "system", "content": "You are a precise coding assistant."},
+        {"role": "user", "content": "Read this representative pytest-parallel source context. Then identify the symbols responsible for static shard assignment and worker reconciliation, and answer in at most 150 words.\n" + context},
+    ], "max_tokens": 384, "temperature": 1.0, "top_p": 0.95, "top_k": 20}
+    start = time.monotonic()
+    try:
+        response = url_json("/chat/completions", timeout=timeout, method="POST", body=body)
+        elapsed = time.monotonic() - start
+        return {"label": label, "ok": True, "elapsed": elapsed, "usage": response.get("usage"), "finish_reason": (response.get("choices") or [{}])[0].get("finish_reason"), "text": ((response.get("choices") or [{}])[0].get("message") or {}).get("content", "")[:1000]}
+    except Exception as exc:
+        return {"label": label, "ok": False, "elapsed": time.monotonic() - start, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def cmd_longctx(args) -> int:
+    contexts = longctx_inputs(max(4, args.concurrency))
+    outdir = RESULTS / f"longctx-c{args.concurrency}-{int(time.time())}"
+    outdir.mkdir(parents=True, exist_ok=True)
+    write_json(outdir / "inputs.json", [{"lane": i + 1, "characters": len(contexts[i]), "estimated_tokens": len(contexts[i]) // 4} for i in range(args.concurrency)])
+    start = time.monotonic()
+    results = []
+    if args.concurrency == 1:
+        results.append(chat_request(contexts[0], "lane1"))
+    else:
+        lock = threading.Lock()
+        def one(index):
+            result = chat_request(contexts[index], f"lane{index + 1}")
+            with lock:
+                results.append(result)
+        threads = [threading.Thread(target=one, args=(i,)) for i in range(args.concurrency)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join()
+    elapsed = time.monotonic() - start
+    result = {"concurrency": args.concurrency, "elapsed": elapsed, "results": sorted(results, key=lambda x: x["label"]), "ok": all(x.get("ok") for x in results)}
+    write_json(outdir / "results.json", result)
+    print(json.dumps({"concurrency": args.concurrency, "elapsed": elapsed, "ok": result["ok"], "outdir": str(outdir)}, indent=2))
+    return 0 if result["ok"] else 1
+
+
 def cmd_host(args) -> int:
     commands = {"uname": ["uname", "-a"], "sw_vers": ["sw_vers"], "power": ["pmset", "-g", "batt"], "disk": ["df", "-h", "/System/Volumes/Data"], "swap": ["/usr/sbin/sysctl", "vm.swapusage"]}
     data = {}
@@ -666,6 +723,9 @@ def main() -> int:
     sub.add_parser("prepare-tasks").set_defaults(fn=cmd_prepare_tasks)
     sub.add_parser("probe").set_defaults(fn=cmd_probe)
     sub.add_parser("analyze").set_defaults(fn=cmd_analyze)
+    p = sub.add_parser("longctx")
+    p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
+    p.set_defaults(fn=cmd_longctx)
     p = sub.add_parser("benchmark")
     p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
     p.add_argument("--repetition", type=int, choices=[1, 2], required=True)
