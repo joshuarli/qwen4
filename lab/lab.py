@@ -207,8 +207,7 @@ def role_text(role: str) -> str:
 
 def pi_command(role: str, worker: int, session_dir: Path, prompt: str) -> list[str]:
     tools = "read,grep,find,ls" if role == "scout" else "read,bash,edit,write,grep,find,ls"
-    agent_dir = ROOT / "pi-agents" / f"w{worker}"
-    return [str(PI), "--agent-dir", str(agent_dir), "--session-dir", str(session_dir), "--mode", "json", "--offline",
+    return [str(PI), "--session-dir", str(session_dir), "--mode", "json", "--offline",
             "--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--no-approve", "--provider", PROVIDER,
             "--model", MODEL_ID, "--thinking", "low", "--tools", tools, "--append-system-prompt", role_text(role), prompt]
 
@@ -252,11 +251,11 @@ def parse_pi_jsonl(path: Path) -> dict:
         elif typ == "tool_execution_start":
             if first_tool is None:
                 first_tool = event.get("_elapsed")
-            tool_start[event.get("toolCallId", "")] = time.monotonic()
+            tool_start[event.get("toolCallId", "")] = float(event.get("_elapsed") or 0.0)
         elif typ == "tool_execution_end":
             start = tool_start.pop(event.get("toolCallId", ""), None)
             if start is not None:
-                tool_seconds += max(0.0, time.monotonic() - start)
+                tool_seconds += max(0.0, float(event.get("_elapsed") or 0.0) - start)
         elif typ == "message_end":
             message = event.get("message", {})
             if message.get("role") == "assistant":
@@ -298,13 +297,18 @@ def run_pi(role: str, worker: int, cwd: Path, prompt: str, outdir: Path, timeout
     start = time.monotonic()
     timed_out = turn_exceeded = False
     with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open("w", encoding="utf-8") as stderr:
-        proc = subprocess.Popen(cmd, cwd=cwd, env=clean_env(), stdout=subprocess.PIPE, stderr=stderr, text=True, bufsize=1, start_new_session=True)
+        env = clean_env()
+        env["PI_CODING_AGENT_DIR"] = str(ROOT / "pi-agents" / f"w{worker}")
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=stderr, text=True, bufsize=1, start_new_session=True)
         assert proc.stdout is not None
         def drain():
             for line in proc.stdout:
-                event = json.loads(line) if line.strip().startswith("{") else {}
+                try:
+                    event = json.loads(line) if line.strip().startswith("{") else {}
+                except json.JSONDecodeError:
+                    event = {"type": "malformed_stdout", "raw": line.rstrip("\n")}
                 elapsed = time.monotonic() - start
-                if isinstance(event, dict):
+                if isinstance(event, dict) and event:
                     event["_elapsed"] = round(elapsed, 3)
                     line = json.dumps(event, ensure_ascii=False) + "\n"
                 stdout.write(line)
@@ -554,6 +558,87 @@ def cmd_models_probe(args) -> int:
     return 0
 
 
+def percentile(values: list[float], fraction: float) -> float | None:
+    if not values:
+        return None
+    values = sorted(values)
+    index = int(round((len(values) - 1) * fraction))
+    return values[index]
+
+
+def cmd_analyze(args) -> int:
+    rows = []
+    summaries = []
+    for path in sorted(RESULTS.glob("*/rep*/c*/results.json")):
+        summary = read_json(path)
+        summaries.append(summary)
+        for task_id, attempt in sorted(summary["attempts"].items()):
+            pi = attempt["pi"]
+            evaluation = summary["evaluations"].get(task_id, {})
+            rows.append({
+                "run_id": summary["run_id"], "repetition": summary["repetition"], "concurrency": summary["concurrency"],
+                "task": task_id, "role": attempt["task"]["role"], "accepted": evaluation.get("accepted", False),
+                "elapsed": pi.get("elapsed"), "timed_out": pi.get("timed_out"), "turn_exceeded": pi.get("turn_exceeded"),
+                "assistant_turns": pi.get("assistant_turns"), "input_tokens": pi.get("usage", {}).get("input"),
+                "output_tokens": pi.get("usage", {}).get("output"), "cache_read_tokens": pi.get("usage", {}).get("cacheRead"),
+                "retries": pi.get("retries"), "compactions": pi.get("compactions"), "returncode": pi.get("returncode"),
+                "verified_tasks_per_hour": summary["verified_tasks_per_hour"], "batch_elapsed_seconds": summary["batch_elapsed_seconds"],
+            })
+    by_condition = {}
+    for summary in summaries:
+        key = summary["concurrency"]
+        by_condition.setdefault(key, []).append(summary)
+    conditions = {}
+    serial_throughputs = [x["verified_tasks_per_hour"] for x in by_condition.get(1, [])]
+    serial_mean = sum(serial_throughputs) / len(serial_throughputs) if serial_throughputs else None
+    for concurrency, items in sorted(by_condition.items()):
+        condition_rows = [row for row in rows if row["concurrency"] == concurrency]
+        throughputs = [x["verified_tasks_per_hour"] for x in items]
+        mean_throughput = sum(throughputs) / len(throughputs)
+        accepted = sum(1 for row in condition_rows if row["accepted"])
+        role_counts = {}
+        for role in ("scout", "mechanic"):
+            role_rows = [row for row in condition_rows if row["role"] == role]
+            role_counts[role] = {
+                "accepted": sum(1 for row in role_rows if row["accepted"]), "total": len(role_rows),
+                "median_seconds": percentile([float(row["elapsed"]) for row in role_rows if row["elapsed"] is not None], 0.5),
+            }
+        conditions[str(concurrency)] = {
+            "repetitions": len(items), "accepted": accepted, "total": len(condition_rows),
+            "mean_verified_tasks_per_hour": mean_throughput,
+            "speedup_vs_serial": mean_throughput / serial_mean if serial_mean else None,
+            "roles": role_counts,
+            "timeouts": sum(1 for row in condition_rows if row["timed_out"]),
+            "turn_exceeded": sum(1 for row in condition_rows if row["turn_exceeded"]),
+            "retries": sum(int(row["retries"] or 0) for row in condition_rows),
+            "compactions": sum(int(row["compactions"] or 0) for row in condition_rows),
+        }
+    gates = {}
+    for concurrency, condition in conditions.items():
+        c = int(concurrency)
+        gates[concurrency] = {
+            "at_least_14_of_16_accepted": condition["accepted"] >= 14,
+            "at_least_6_of_8_each_role": all(condition["roles"][role]["accepted"] >= 6 for role in ("scout", "mechanic")),
+            "median_scout_le_120s": (condition["roles"]["scout"]["median_seconds"] or 999999) <= 120,
+            "median_mechanic_le_300s": (condition["roles"]["mechanic"]["median_seconds"] or 999999) <= 300,
+            "throughput_target": True if c == 1 else (condition["speedup_vs_serial"] or 0) >= (1.25 if c == 2 else 1.5),
+        }
+        if c == 4 and "2" in conditions and conditions["2"]["mean_verified_tasks_per_hour"]:
+            gates[concurrency]["at_least_1_15x_c2"] = condition["mean_verified_tasks_per_hour"] / conditions["2"]["mean_verified_tasks_per_hour"] >= 1.15
+    outdir = ROOT / "analysis"
+    outdir.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(rows[0]) if rows else []
+    import csv
+    with (outdir / "results.csv").open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    result = {"conditions": conditions, "pilot_gates": gates}
+    write_json(outdir / "summary.json", result)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def cmd_host(args) -> int:
     commands = {"uname": ["uname", "-a"], "sw_vers": ["sw_vers"], "power": ["pmset", "-g", "batt"], "disk": ["df", "-h", "/System/Volumes/Data"], "swap": ["/usr/sbin/sysctl", "vm.swapusage"]}
     data = {}
@@ -580,6 +665,7 @@ def main() -> int:
     sub.add_parser("host").set_defaults(fn=cmd_host)
     sub.add_parser("prepare-tasks").set_defaults(fn=cmd_prepare_tasks)
     sub.add_parser("probe").set_defaults(fn=cmd_probe)
+    sub.add_parser("analyze").set_defaults(fn=cmd_analyze)
     p = sub.add_parser("benchmark")
     p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
     p.add_argument("--repetition", type=int, choices=[1, 2], required=True)
