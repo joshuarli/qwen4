@@ -600,7 +600,12 @@ def cmd_benchmark(args) -> int:
 
 def cmd_probe(args) -> int:
     write_pi_agents(workers=1)
+    warm = warm_server()
+    if not warm.get("ok"):
+        print(json.dumps({"warmup": warm}, indent=2), file=sys.stderr)
+        return 2
     outdir = ROOT / "evidence" / f"integration-probe-{int(time.time())}"
+    write_json(outdir / "warmup.json", warm)
     prepare_fixture()
     probe = WORK / "tmp" / "pi-probe"
     if probe.exists():
