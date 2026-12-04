@@ -1,0 +1,294 @@
+{
+  "runs": {
+    "adjust-ctx48k": {
+      "conditions": {
+        "2": {
+          "accepted": 12,
+          "agent_loop_seconds": [
+            1696.2605203329585,
+            1456.471361874952
+          ],
+          "compactions": 0,
+          "inference_overlap_seconds": [
+            {
+              "1": 397.271,
+              "2": 1292.818
+            },
+            {
+              "1": 187.365,
+              "2": 1265.089
+            }
+          ],
+          "mean_verified_tasks_per_hour": 13.4899960588248,
+          "memory": [
+            {
+              "battery_percent_first_last": null,
+              "max_pressure_level": 1,
+              "peak_server_footprint_gib": 27.0,
+              "peak_server_rss_gib": 16.806121826171875,
+              "samples": 326,
+              "swap_growth_mib": 0.0,
+              "swapout_pages": 0
+            },
+            {
+              "battery_percent_first_last": null,
+              "max_pressure_level": 1,
+              "peak_server_footprint_gib": 27.0,
+              "peak_server_rss_gib": 16.261062622070312,
+              "samples": 278,
+              "swap_growth_mib": 0.0,
+              "swapout_pages": 0
+            }
+          ],
+          "repetitions": 2,
+          "retries": 0,
+          "roles": {
+            "mechanic": {
+              "accepted": 6,
+              "median_seconds": 398.42323929150007,
+              "median_success_seconds": 379.51962256251136,
+              "total": 8,
+              "worst_seconds": 480.52586737502133
+            },
+            "scout": {
+              "accepted": 6,
+              "median_seconds": 402.64709250000305,
+              "median_success_seconds": 357.44429143800517,
+              "total": 8,
+              "worst_seconds": 480.5053900410421
+            }
+          },
+          "speedup_vs_serial": null,
+          "timeouts": 4,
+          "total": 16,
+          "turn_exceeded": 0
+        }
+      },
+      "pilot_gates": {
+        "2": {
+          "at_least_14_of_16_accepted": false,
+          "at_least_6_of_8_each_role": true,
+          "median_mechanic_le_300s": false,
+          "median_scout_le_120s": false,
+          "throughput_target": false
+        }
+      }
+    },
+    "primary": {
+      "conditions": {
+        "1": {
+          "accepted": 15,
+          "agent_loop_seconds": [
+            1218.0725820419611,
+            1103.7230914999964
+          ],
+          "compactions": 7,
+          "inference_overlap_seconds": [
+            {
+              "1": 905.719
+            },
+            {
+              "1": 888.816
+            }
+          ],
+          "mean_verified_tasks_per_hour": 22.151602038049127,
+          "memory": [
+            {
+              "battery_percent_first_last": null,
+              "max_pressure_level": 1,
+              "peak_server_footprint_gib": 26.0,
+              "peak_server_rss_gib": 16.614913940429688,
+              "samples": 241,
+              "swap_growth_mib": 0.0,
+              "swapout_pages": 0
+            },
+            {
+              "battery_percent_first_last": null,
+              "max_pressure_level": 1,
+              "peak_server_footprint_gib": 26.0,
+              "peak_server_rss_gib": 16.495269775390625,
+              "samples": 220,
+              "swap_growth_mib": 0.0,
+              "swapout_pages": 0
+            }
+          ],
+          "repetitions": 2,
+          "retries": 0,
+          "roles": {
+            "mechanic": {
+              "accepted": 8,
+              "median_seconds": 87.79794933350058,
+              "median_success_seconds": 87.79794933350058,
+              "total": 8,
+              "worst_seconds": 102.93271058402024
+            },
+            "scout": {
+              "accepted": 7,
+              "median_seconds": 206.10546660449472,
+              "median_success_seconds": 203.16314875002718,
+              "total": 8,
+              "worst_seconds": 363.9530001669773
+            }
+          },
+          "speedup_vs_serial": 1.0,
+          "timeouts": 0,
+          "total": 16,
+          "turn_exceeded": 0
+        },
+        "2": {
+          "accepted": 16,
+          "agent_loop_seconds": [
+            841.0964302079519,
+            854.2557490420295
+          ],
+          "compactions": 2,
+          "inference_overlap_seconds": [
+            {
+              "1": 146.262,
+              "2": 683.025
+            },
+            {
+              "1": 139.138,
+              "2": 667.423
+            }
+          ],
+          "mean_verified_tasks_per_hour": 31.85003232929534,
+          "memory": [
+            {
+              "battery_percent_first_last": null,
+              "max_pressure_level": 1,
+              "peak_server_footprint_gib": 26.0,
+              "peak_server_rss_gib": 15.913619995117188,
+              "samples": 170,
+              "swap_growth_mib": 0.0,
+              "swapout_pages": 0
+            },
+            {
+              "battery_percent_first_last": null,
+              "max_pressure_level": 1,
+              "peak_server_footprint_gib": 26.0,
+              "peak_server_rss_gib": 16.812713623046875,
+              "samples": 172,
+              "swap_growth_mib": 0.0,
+              "swapout_pages": 0
+            }
+          ],
+          "repetitions": 2,
+          "retries": 0,
+          "roles": {
+            "mechanic": {
+              "accepted": 8,
+              "median_seconds": 196.20945827054675,
+              "median_success_seconds": 196.20945827054675,
+              "total": 8,
+              "worst_seconds": 320.9824537090026
+            },
+            "scout": {
+              "accepted": 8,
+              "median_seconds": 187.52638139599003,
+              "median_success_seconds": 187.52638139599003,
+              "total": 8,
+              "worst_seconds": 380.1205670419731
+            }
+          },
+          "speedup_vs_serial": 1.4378207171918092,
+          "timeouts": 0,
+          "total": 16,
+          "turn_exceeded": 0
+        },
+        "4": {
+          "accepted": 12,
+          "agent_loop_seconds": [
+            831.319689084019,
+            851.0032891249866
+          ],
+          "compactions": 4,
+          "inference_overlap_seconds": [
+            {
+              "1": 139.801,
+              "2": 114.549,
+              "3": 260.152,
+              "4": 279.276
+            },
+            {
+              "1": 144.844,
+              "2": 81.588,
+              "3": 255.579,
+              "4": 353.701
+            }
+          ],
+          "mean_verified_tasks_per_hour": 24.4499265776483,
+          "memory": [
+            {
+              "battery_percent_first_last": null,
+              "max_pressure_level": 1,
+              "peak_server_footprint_gib": 27.0,
+              "peak_server_rss_gib": 15.91387939453125,
+              "samples": 168,
+              "swap_growth_mib": 0.0,
+              "swapout_pages": 0
+            },
+            {
+              "battery_percent_first_last": null,
+              "max_pressure_level": 1,
+              "peak_server_footprint_gib": 29.0,
+              "peak_server_rss_gib": 16.737625122070312,
+              "samples": 167,
+              "swap_growth_mib": 0.0,
+              "swapout_pages": 0
+            }
+          ],
+          "repetitions": 2,
+          "retries": 0,
+          "roles": {
+            "mechanic": {
+              "accepted": 6,
+              "median_seconds": 323.5991966880101,
+              "median_success_seconds": 323.5991966880101,
+              "total": 8,
+              "worst_seconds": 480.36919070902513
+            },
+            "scout": {
+              "accepted": 6,
+              "median_seconds": 360.74830079151434,
+              "median_success_seconds": 343.0097173330141,
+              "total": 8,
+              "worst_seconds": 480.3693075830233
+            }
+          },
+          "speedup_vs_serial": 1.1037543260144982,
+          "timeouts": 3,
+          "total": 16,
+          "turn_exceeded": 0
+        }
+      },
+      "pilot_gates": {
+        "1": {
+          "at_least_14_of_16_accepted": true,
+          "at_least_6_of_8_each_role": true,
+          "at_most_one_more_failure_than_serial": true,
+          "median_mechanic_le_300s": true,
+          "median_scout_le_120s": false,
+          "throughput_target": true
+        },
+        "2": {
+          "at_least_14_of_16_accepted": true,
+          "at_least_6_of_8_each_role": true,
+          "at_most_one_more_failure_than_serial": true,
+          "median_mechanic_le_300s": true,
+          "median_scout_le_120s": false,
+          "throughput_target": true
+        },
+        "4": {
+          "at_least_14_of_16_accepted": false,
+          "at_least_1_15x_c2": false,
+          "at_least_6_of_8_each_role": true,
+          "at_most_one_more_failure_than_serial": false,
+          "median_mechanic_le_300s": false,
+          "median_scout_le_120s": false,
+          "throughput_target": false
+        }
+      }
+    }
+  }
+}

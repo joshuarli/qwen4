@@ -1,0 +1,518 @@
+{
+  "accepted": 8,
+  "agent_loop_elapsed_seconds": 1218.0725820419611,
+  "attempts": {
+    "m1-weight-zero": {
+      "cwd": "/Users/josh/d/qwen-experiment/.work/workspaces/primary/rep1-c1/m1-weight-zero",
+      "outdir": "/Users/josh/d/qwen-experiment/lab/results/primary/rep1/c1/attempts/m1-weight-zero",
+      "pi": {
+        "assistant_turns": 9,
+        "compactions": 0,
+        "dispatch_offset": 363.9842843749793,
+        "elapsed": 69.06968929100549,
+        "events": 369,
+        "final_text": "Done. Summary of the fix with exact evidence:\n\n**Defect** \u2014 `validate_weight` in `src/pytest_parallel/scheduling.py` used `weight < 0.0`, so zero passed validation and was accepted, contradicting the documented contract (\"positive finite number\", never zero).\n\n**Changes**\n1. `src/pytest_parallel/scheduling.py:54` \u2014 changed the finiteness/positivity check to reject zero as well:\n   ```python\n   if not math.isfinite(weight) or weight <= 0.0:\n   ```\n2. `tests/test_campaign.py` \u2014 added regression test `test_file_hook_rejects_zero_weight` (placed next to the existing weight-hack rejection tests), which wires a hook returning `0`, builds units via `Coordinator._build_units`, and asserts `pytest.UsageError` matching `\"pytest_parallel_file_weight for a.py must return a positive finite number\"`.\n\n**Proof**\n- Before the fix, the existing zero parameter failed: `tests/test_campaign.py::test_file_hook_rejects_nonpositive_or_nonfinite_weight[0.0] ... Failed: DID NOT RAISE UsageError` \u2014 1 failed, 2 passed.\n- After the fix, focused run:\n  ```\n  tests/test_campaign.py::test_file_hook_rejects_nonpositive_or_nonfinite_weight[0.0] PASSED\n  tests/test_campaign.py::test_file_hook_rejects_nonpositive_or_nonfinite_weight[nan] PASSED\n  tests/test_campaign.py::test_file_hook_rejects_nonpositive_or_nonfinite_weight[inf] PASSED\n  tests/test_campaign.py::test_file_hook_rejects_zero_weight PASSED\n  4 passed, 37 deselected\n  ```\n- Full file regression run: `41 passed in 7.29s` (negative-weight, NaN, inf, group-name, and valid-weight 2.5 paths all still behave correctly). Nothing committed.",
+        "finish_reasons": [
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "stop"
+        ],
+        "first_generated_elapsed": 5.313,
+        "first_tool_elapsed": 7.079,
+        "malformed_events": 0,
+        "retries": 0,
+        "returncode": 0,
+        "timed_out": false,
+        "tool_seconds": 8.059,
+        "turn_exceeded": false,
+        "turn_starts": 9,
+        "usage": {
+          "cacheRead": 39632,
+          "cacheWrite": 0,
+          "input": 6944,
+          "output": 2300,
+          "reasoning": 881
+        },
+        "usage_responses": 9
+      },
+      "task": {
+        "defect": true,
+        "id": "m1-weight-zero",
+        "prompt": "This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. For Python checks use `PYTHONPATH=\"$PWD/src\" /Users/josh/d/qwen-experiment/.work/venv-task/bin/python -m pytest -p no:parallel ...` from the repository root. Fix this input-validation defect and add a regression test in the appropriate existing test file: `pytest_parallel_file_weight` returning zero must be rejected with `pytest.UsageError`, just like negative, NaN, and infinite values. Currently zero is incorrectly accepted. Run a focused test and report proof.",
+        "role": "mechanic"
+      }
+    },
+    "m2-lpt-order": {
+      "cwd": "/Users/josh/d/qwen-experiment/.work/workspaces/primary/rep1-c1/m2-lpt-order",
+      "outdir": "/Users/josh/d/qwen-experiment/lab/results/primary/rep1/c1/attempts/m2-lpt-order",
+      "pi": {
+        "assistant_turns": 9,
+        "compactions": 0,
+        "dispatch_offset": 630.3846182499547,
+        "elapsed": 90.57965575001435,
+        "events": 503,
+        "final_text": "Done. Summary:\n\n**Fix** \u2014 `src/pytest_parallel/scheduling.py:141` in `assign_units` (count-balance branch):\n```python\n# before\nfor unit in sorted(unpinned, key=lambda unit: (unit.weight, unit.ordinal)):\n# after\nfor unit in sorted(unpinned, key=lambda unit: (-unit.weight, unit.ordinal)):\n```\nUnpinned units are now sorted by descending weight with the collection ordinal as tie-breaker (LPT). The worker choice `min(range(num_workers), key=lambda w: (loads[w], w))` is unchanged, and the existing per-bucket `bucket.sort(key=lambda unit: unit.ordinal)` already restores ordinal order inside each worker.\n\n**Regression test** \u2014 added `test_count_balance_uses_lpt_with_ordinal_tie_breaker` in `tests/test_partition.py` (weights 4/3/1/1/1 across files a\u2013e, 2 workers). It pins down the LPT assignment (a\u2192w0, b\u2192w1, c\u2192w1, d\u2192w0 tie, e\u2192w1), which differs from the old ascending behavior (ascending would give w0=[a,c,e], w1=[b,d]).\n\n**Proof**:\n\n1. Pre-fix focused check failed:\n```\nFAILED tests/test_partition.py::test_count_balance_assigns_largest_files_first_and_preserves_order\n1 failed, 21 deselected in 0.03s\n```\n2. Post-fix focused check on the whole test file passes, including the pre-existing LPT test and the new regression test:\n```\nPYTHONPATH=\"$PWD/src\" .../venv-task/bin/python -m pytest -p no:parallel tests/test_partition.py -q\n........................                                                 [100%]\n24 passed in 0.05s\n```\n\nNo commits made; only the one-line scheduling change and the added test.",
+        "finish_reasons": [
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "stop"
+        ],
+        "first_generated_elapsed": 5.614,
+        "first_tool_elapsed": 6.901,
+        "malformed_events": 0,
+        "retries": 0,
+        "returncode": 0,
+        "timed_out": false,
+        "tool_seconds": 0.544,
+        "turn_exceeded": false,
+        "turn_starts": 9,
+        "usage": {
+          "cacheRead": 51261,
+          "cacheWrite": 0,
+          "input": 9810,
+          "output": 3423,
+          "reasoning": 1973
+        },
+        "usage_responses": 9
+      },
+      "task": {
+        "defect": true,
+        "id": "m2-lpt-order",
+        "prompt": "This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. For Python checks use `PYTHONPATH=\"$PWD/src\" /Users/josh/d/qwen-experiment/.work/venv-task/bin/python -m pytest -p no:parallel ...` from the repository root. Fix deterministic scheduling and add a regression test in the appropriate existing test file: count-balanced assignment must use LPT, sorting unpinned units by descending weight with collection ordinal as the tie-breaker, then restore ordinal order inside each worker. Currently ascending weight is used. Run a focused test and report proof.",
+        "role": "mechanic"
+      }
+    },
+    "m3-group-merge": {
+      "cwd": "/Users/josh/d/qwen-experiment/.work/workspaces/primary/rep1-c1/m3-group-merge",
+      "outdir": "/Users/josh/d/qwen-experiment/lab/results/primary/rep1/c1/attempts/m3-group-merge",
+      "pi": {
+        "assistant_turns": 15,
+        "compactions": 0,
+        "dispatch_offset": 817.9886389999883,
+        "elapsed": 85.01624291698681,
+        "events": 434,
+        "final_text": "Fixed. Summary with exact evidence:\n\n## Bug\n`merge_units` in `src/pytest_parallel/scheduling.py` built a `first_for_group` map but **never called the defined `union` function** \u2014 the repeated-group branch even assigned `first_for_group[name] = idx`, identical to the else branch. Result: files sharing a group name were never merged into one scheduling unit.\n\nProof of breakage (before fix):\n```\ntests/test_partition.py::test_merged_units_preserve_shard_metadata\n> assert shard.files == (Path('a.py'), Path('c.py'))\nE AssertionError: assert (PosixPath('a.py'),) == (PosixPath('a...xPath('c.py'))\n1 failed in 0.03s\n```\n\n## Fix \u2014 `src/pytest_parallel/scheduling.py:92-93`\n```python\nif name in first_for_group:\n    union(first_for_group[name], idx)\nelse:\n    first_for_group[name] = idx\n```\nUnion-find gives transitive merging: a+b shares group `ab`, b+c shares group `bc` \u2192 a, b, c land in one unit.\n\n## Regression test \u2014 `tests/test_partition.py`\nAdded `test_merge_units_unions_transitive_group_chains`: files `a{ab}`, `b{ab, bc}`, `c{bc}`, plus ungrouped `d`; asserts exactly 2 units, merged unit contains `a.py, b.py, c.py` with nodeids `[a.py::one, b.py::one, c.py::one]`, `groups == ('ab', 'bc')`, `weight == 3.0`, `ordinal == 0`, and `d` stays separate.\n\n## Proof (focused checks after fix)\n```\n$ PYTHONPATH=\"$PWD/src\" .../venv-task/bin/python -m pytest -p no:parallel tests/test_partition.py -q\n24 passed in 0.07s\n\n$ ... -m pytest -p no:parallel tests/test_integration.py tests/test_options.py -q -k \"group\"\n2 passed, 45 deselected in 0.89s\n```\nNo commits made; only the fix and the new test were changed.",
+        "finish_reasons": [
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "stop"
+        ],
+        "first_generated_elapsed": 5.101,
+        "first_tool_elapsed": 6.531,
+        "malformed_events": 0,
+        "retries": 0,
+        "returncode": 0,
+        "timed_out": false,
+        "tool_seconds": 2.081,
+        "turn_exceeded": false,
+        "turn_starts": 15,
+        "usage": {
+          "cacheRead": 114268,
+          "cacheWrite": 0,
+          "input": 11285,
+          "output": 2761,
+          "reasoning": 674
+        },
+        "usage_responses": 15
+      },
+      "task": {
+        "defect": true,
+        "id": "m3-group-merge",
+        "prompt": "This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. For Python checks use `PYTHONPATH=\"$PWD/src\" /Users/josh/d/qwen-experiment/.work/venv-task/bin/python -m pytest -p no:parallel ...` from the repository root. Fix duplicate/group handling and add a regression test in the appropriate existing test file: files sharing a group name must merge into one transitive scheduling unit, including a chain a+b and b+c. Currently group merging is broken. Run a focused test and report proof.",
+        "role": "mechanic"
+      }
+    },
+    "m4-group-whitespace": {
+      "cwd": "/Users/josh/d/qwen-experiment/.work/workspaces/primary/rep1-c1/m4-group-whitespace",
+      "outdir": "/Users/josh/d/qwen-experiment/lab/results/primary/rep1/c1/attempts/m4-group-whitespace",
+      "pi": {
+        "assistant_turns": 12,
+        "compactions": 0,
+        "dispatch_offset": 1148.3418066249578,
+        "elapsed": 69.70250466599828,
+        "events": 332,
+        "final_text": "Fixed. Summary:\n\n**Defect**: In `src/pytest_parallel/scheduling.py`, `validate_group_names` (used by the coordinator to validate `pytest_parallel_file_groups` results) checked `not raw` before stripping, so whitespace-only names like `\" \"` passed validation and were silently stripped to empty strings.\n\n**Fix** (`src/pytest_parallel/scheduling.py:67-73`): strip first, then reject:\n```python\nfor raw in values:\n    if not isinstance(raw, str):\n        raise pytest.UsageError(f\"{source} for {path} requires non-empty string group names, got {raw!r}\")\n    name = raw.strip()\n    if not name:\n        raise pytest.UsageError(f\"{source} for {path} requires non-empty string group names, got {raw!r}\")\n    names.append(name)\n```\nNon-string entries and whitespace-only strings now raise `pytest.UsageError`; valid names are still stripped before use.\n\n**Regression tests** (`tests/test_campaign.py`, next to the existing `test_file_hook_rejects_invalid_group_with_source_path`):\n- `test_file_hook_rejects_whitespace_only_group_name` \u2014 parametrized over `\" \"`, `\"\\t\"`, `\"  \\t \"`, asserts `pytest.UsageError`.\n- `test_file_hook_strips_valid_group_names_before_use` \u2014 hook returns `\" group-a \"` and asserts the unit's group is `\"group-a\"`.\n\n**Proof** (focused run):\n```\nPYTHONPATH=\"$PWD/src\" .../venv-task/bin/python -m pytest -p no:parallel tests/test_campaign.py -k \"group_name or invalid_group or strip\" -v\ntest_file_hook_rejects_invalid_group_with_source_path PASSED\ntest_file_hook_rejects_whitespace_only_group_name[ ] PASSED\ntest_file_hook_rejects_whitespace_only_group_name[\\t] PASSED\ntest_file_hook_rejects_whitespace_only_group_name[  \\t ] PASSED\ntest_file_hook_strips_valid_group_names_before_use PASSED\n5 passed, 39 deselected\n```\nFull file also green: `44 passed in 7.53s`. No commit made.",
+        "finish_reasons": [
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "stop"
+        ],
+        "first_generated_elapsed": 5.519,
+        "first_tool_elapsed": 6.459,
+        "malformed_events": 0,
+        "retries": 0,
+        "returncode": 0,
+        "timed_out": false,
+        "tool_seconds": 8.366,
+        "turn_exceeded": false,
+        "turn_starts": 12,
+        "usage": {
+          "cacheRead": 58301,
+          "cacheWrite": 0,
+          "input": 7787,
+          "output": 2051,
+          "reasoning": 351
+        },
+        "usage_responses": 12
+      },
+      "task": {
+        "defect": true,
+        "id": "m4-group-whitespace",
+        "prompt": "This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. For Python checks use `PYTHONPATH=\"$PWD/src\" /Users/josh/d/qwen-experiment/.work/venv-task/bin/python -m pytest -p no:parallel ...` from the repository root. Fix this input-validation defect and add a regression test in the appropriate existing test file: whitespace-only group names returned by `pytest_parallel_file_groups` must be rejected with `pytest.UsageError`; valid names are stripped before use. Currently whitespace-only names are accepted. Run a focused test and report proof.",
+        "role": "mechanic"
+      }
+    },
+    "s1-entry-scheduling": {
+      "cwd": "/Users/josh/d/qwen-experiment/.work/workspaces/primary/rep1-c1/s1-entry-scheduling",
+      "outdir": "/Users/josh/d/qwen-experiment/lab/results/primary/rep1/c1/attempts/s1-entry-scheduling",
+      "pi": {
+        "assistant_turns": 15,
+        "compactions": 2,
+        "dispatch_offset": 0.001229249988682568,
+        "elapsed": 363.9530001669773,
+        "events": 679,
+        "final_text": "I now have the full trace. (Note: as a read-only scout I can't execute shell commands, so the pytest verification command is listed for you rather than run.)\n\n## Code trace: `pytest -j 2`\n\n### 1. CLI option registration \u2014 `src/pytest_parallel/plugin.py`\n- `pytest_addoption` (line 87) registers `-j/--jobs` (dest `parallel_jobs`, default `\"auto\"`) plus `--serial`, `--ramp`, `--parallel-balance` (default `\"count\"`), `--parallel-plan`, `--parallel-start-method` on the `\"parallel\"` group.\n- `pytest_addhooks` registers `ParallelHookSpec` (hooks `pytest_parallel_max_workers`, `pytest_parallel_pre_spawn`, `pytest_parallel_worker_env`, `pytest_parallel_file_groups`, `pytest_parallel_file_weight`, `pytest_parallel_shard_worker`).\n- Guards in `pytest_configure` (trylast): xdist `numprocesses` conflict, `--pdb/--trace` rejection.\n\n### 2. Parsing & dispatch \u2014 `plugin.py`\n- `pytest_runtestloop` (hookimpl `tryfirst`, ~line 131): bails out when `_PYTEST_PARALLEL_WORKER` env is set (i.e. inside a worker child) or `--serial`; calls `_parse_jobs` (line 222; int \u2265 0, `\"auto\"` \u2192 `_auto_cpu_count()`), `_parse_ramp` (254), `_parse_balance` (287; only `count`/`round-robin`), `_parse_start_method` (298).\n- Instantiates `Coordinator(session.config, requested, ramp=\u2026, balance=\u2026, start_method=\u2026)` then either `coordinator.show_plan(...)` (`--parallel-plan`) or `coordinator.run(session)` \u2014 the function returns `True`, ending the serial runtest loop.\n\n### 3. Planning \u2014 `src/pytest_parallel/coordinator.py`\n- `Coordinator.run` (line 335): no items \u2192 return; `_validate_plugins()`; then `_build_plan(session.items)`.\n- `_build_units` (line 229): groups items into `FileUnit`s per file key (ordinal = collection order), merges `parallel_group` marker groups via `_extract_parallel_groups` (line 1451), applies scoped `pytest_parallel_file_groups` / `pytest_parallel_file_weight` hooks, default weight = item count; then `merge_units(files)` unions grouped files into `Unit`s (`scheduling.merge_units`, line 74, union-find).\n- `_build_plan` (line 216): `num_workers = max(1, min(self.requested_workers, len(units), max_workers))` \u2014 i.e. `-j 2` capped by unit count and `_resolve_max_workers()` (hook `pytest_parallel_max_workers`, default `_DEFAULT_MAX_WORKERS = 64`). Pins from `pytest_parallel_shard_worker` hook votes via `_resolve_pins` (line 259) / `_shard_worker_results`.\n- **Worker assignment**: `scheduling.assign_units` (`src/pytest_parallel/scheduling.py` line 125): pinned units placed first; `balance=\"count\"` \u2192 LPT (sorted by `-weight, ordinal`, each unit to `min(loads[w], w)`); `balance=\"round-robin\"` \u2192 `position % num_workers`; buckets re-sorted by ordinal. `plan_dict`/`format_plan_text` render `--parallel-plan`.\n- Back in `run`: `PlannedWorker(index, nodeids, ramp_rank)` built from non-empty buckets (ramp_rank = descending-load order); `assigned_by_worker` passed to `_monitor`.\n\n### 4. Spawning & worker assignment to processes \u2014 `coordinator.py` + `worker.py`\n- `_spawn` (line 583): per `PlannedWorker`, `_forwarded_args(worker_id=index)` (line 457) builds child argv via `_sanitize_worker_args` over `_invocation_args()` + ini/env addopts, stripping coordinator-only options (incl. `-j`/`--jobs`, per `_STRIP_VALUE_OPTIONS`), adds `--override-ini=addopts=`, per-worker `--basetemp`, per-worker `--log-file`, `-p no:cacheprovider`. Env gets `_PYTEST_PARALLEL_WORKER=1`, `PYTEST_PARALLEL_WORKER_ID`, `_PYTEST_PARALLEL_RAMP_DELAY`. Starts `context.Process(target=run_worker, args=(env, nodeids, forwarded_args, rootpath, result_path, output_path))`.\n- `worker.run_worker` (`src/pytest_parallel/worker.py`): clears env, converts nodeids to absolute paths (`_absolute_nodeids`), installs `ResultReporter` and calls `pytest.main`; `ResultReporter.pytest_collection_finish` asserts worker collection equals `expected_nodeids` (mismatch \u2192 `Interrupted(\"worker collection mismatch\")`), and emits JSONL events consumed by `Coordinator._monitor`/`_process_worker_event`/`_reconcile_worker`.\n\n### Most relevant regression tests\n- `tests/test_options.py` \u2014 `test_numeric_worker_count` (`-j` parsing), `test_worker_count_capped_by_schedulable_file_groups`, `test_parse_balance_options`, `test_auto_uses_process_cpu_count`.\n- `tests/test_partition.py` \u2014 `test_round_robin_preserves_file_order`, `test_count_balance_assigns_largest_files_first_and_preserves_order`, `test_more_workers_than_files`, `test_count_assignment_honors_pins_and_plan`, `test_scheduling_validation_contract`, `test_forwarded_args_strips_jobs_options`, `test_merged_units_preserve_shard_metadata`.\n- `tests/test_campaign.py` \u2014 `test_default_balance_is_count_in_plugin`, `test_lpt_deterministic_ties_and_round_robin_units`, `test_hooks_weights_groups_and_pin_via_plan` (end-to-end `-j 2 --parallel-plan=json`).\n- `tests/test_integration.py` \u2014 `test_jobs_option_runs_parallel_worker`, `test_ramp_delays_first_test_after_collection` (`-j 2 --ramp=0.25s`).\n- `tests/test_p0_correctness.py` \u2014 `test_worker_early_pytest_exit_does_not_pass_unrun_tests` (`-j 2`), `test_global_maxfail_stops_across_workers` (`-j 2 --maxfail=1`).\n\n---\n\n## FINAL ANSWER\n\nThe `-j 2` path: **registration** in `pytest_parallel/plugin.py::pytest_addoption` (`-j/--jobs` \u2192 `parallel_jobs`, default `\"auto\"`); **dispatch** in `plugin.py::pytest_runtestloop`, which parses via `_parse_jobs`/`_parse_balance`/`_parse_ramp`/`_parse_start_method` and hands off to `coordinator.Coordinator.run` (or `show_plan`); **planning** in `coordinator.py::_build_plan` \u2192 `_build_units` (FileUnit per file, `merge_units` union-find for `parallel_group`/hook groups, weight = item count unless `pytest_parallel_file_weight` overrides) with worker count `max(1, min(2, n_units, max_workers))` and pins from `pytest_parallel_shard_worker`; **assignment** in `scheduling.py::assign_units` (default `balance=\"count\"` = LPT, else round-robin, buckets re-sorted by ordinal); **launch** in `coordinator.py::_spawn` (`PlannedWorker` index\u2192nodeids list, `_forwarded_args` strips `-j`/coordinator flags, env `_PYTEST_PARALLEL_WORKER=1`) into `worker.py::run_worker` + `ResultReporter`, which enforces `expected_nodeids` equality in `pytest_collection_finish` and streams JSONL results back to `Coordinator._monitor`. Top regression tests for this path: `tests/test_options.py::test_numeric_worker_count`, `tests/test_partition.py::test_count_balance_assigns_largest_files_first_and_preserves_order` / `test_round_robin_preserves_file_order` / `test_count_assignment_honors_pins_and_plan`, `tests/test_campaign.py::test_lpt_deterministic_ties_and_round_robin_units` / `test_hooks_weights_groups_and_pin_via_plan`, `tests/test_integration.py::test_jobs_option_runs_parallel_worker`, `tests/test_p0_correctness.py::test_global_maxfail_stops_across_workers`. Verification command (not run here \u2014 no shell execution in scout mode): from repo root, `PYTHONPATH=\"$PWD/src\" /Users/josh/d/qwen-experiment/.work/venv-task/bin/python -m pytest -p no:parallel tests/test_partition.py tests/test_campaign.py tests/test_options.py -q`. Nothing was edited or committed.",
+        "finish_reasons": [
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "stop"
+        ],
+        "first_generated_elapsed": 5.122,
+        "first_tool_elapsed": 6.204,
+        "malformed_events": 0,
+        "retries": 0,
+        "returncode": 0,
+        "timed_out": false,
+        "tool_seconds": 0.232,
+        "turn_exceeded": false,
+        "turn_starts": 15,
+        "usage": {
+          "cacheRead": 190788,
+          "cacheWrite": 0,
+          "input": 49162,
+          "output": 3857,
+          "reasoning": 789
+        },
+        "usage_responses": 15
+      },
+      "task": {
+        "id": "s1-entry-scheduling",
+        "prompt": "This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. For Python checks use `PYTHONPATH=\"$PWD/src\" /Users/josh/d/qwen-experiment/.work/venv-task/bin/python -m pytest -p no:parallel ...` from the repository root. Trace how `pytest -j 2` goes from CLI option registration through planning to worker assignment. Name exact files, symbols, and the most relevant regression tests. End with a concise FINAL ANSWER section.",
+        "required": [
+          "src/pytest_parallel/plugin.py",
+          "pytest_addoption",
+          "pytest_runtestloop",
+          "src/pytest_parallel/coordinator.py",
+          "Coordinator",
+          "assign_units",
+          "tests/test_campaign.py"
+        ],
+        "role": "scout"
+      }
+    },
+    "s2-lpt-groups": {
+      "cwd": "/Users/josh/d/qwen-experiment/.work/workspaces/primary/rep1-c1/s2-lpt-groups",
+      "outdir": "/Users/josh/d/qwen-experiment/lab/results/primary/rep1/c1/attempts/s2-lpt-groups",
+      "pi": {
+        "assistant_turns": 10,
+        "compactions": 1,
+        "dispatch_offset": 433.0759493339574,
+        "elapsed": 197.28056816698518,
+        "events": 543,
+        "final_text": "I now have full evidence for both features. Here is the precise inventory.\n\n## Implementation\n\n### Transitive file-group merging \u2014 `src/pytest_parallel/scheduling.py`\n- **`merge_units(units)`** (scheduling.py, near top after `Unit`):\n  - Normalizes each input into an internal `_Entry(path, ordinal, group_names, test_count, weight)`. Group names are stripped with `str(group).strip()` into a tuple, and input order is kept via the entry's index `pos` (which becomes each member file's index for output metadata).\n  - Builds a **union-find** over group names: `group_parent` maps each group to itself; `find`/`union` merge group names into roots. So groups `\"db\"` and `\"cache\"` that co-occur on one file are unioned \u2014 this is the **transitivity** (a.py{db} + c.py{db,cache} + f.py{cache} \u2192 one component).\n  - `components: dict[str, _Entry]` maps each group root to the **first file seen for that root**: `if root not in components: components[root] = entry`. The surviving representative is therefore the member with the **lowest input ordinal** (first file encountered in collection order).\n  - Files with **no groups** get their own singleton component keyed by `\"__single__:{pos}\"` (never merged).\n  - Each `_Entry` becomes a `Unit` whose `files` tuple preserves the order files were appended to `member_paths` (i.e., ascending ordinal within the component); `weight` is summed, `test_count` summed, and member group names **deduplicated and sorted alphabetically** (`sorted(set(...))`) into `Unit.groups`. `ordinal` comes from the representative entry.\n  - Output ordering: units are emitted in **first-appearance order of components** (`for entry in components.values()`), since dict preserves insertion order.\n- Group names originate in **`src/pytest_parallel/coordinator.py`**:\n  - `_extract_parallel_groups(item)` (coordinator.py:1451) reads `parallel_group` markers via `item.iter_markers(\"parallel_group\")`, requires at least one name, rejects empty/non-string names with `pytest.UsageError`, and strips whitespace.\n  - `_build_units` (coordinator.py ~L227\u2013257) buckets items by file key via `_item_file` (coordinator.py:1493, display path relative to rootpath), assigns `ordinal=len(files)` in first-seen collection order, unions marker groups plus optional `pytest_parallel_file_groups` hook names (validated by `validate_group_names`), sets `weight` from item count or the `pytest_parallel_file_weight` hook (validated by `validate_weight`), and ends with `return merge_units(files)`.\n\n### Count-balanced LPT scheduling \u2014 `src/pytest_parallel/scheduling.py`\n- **`assign_units(units, num_workers, *, balance=\"round-robin\", pins=None)`**:\n  - **round-robin**: `buckets[i % num_workers].append(unit)` over units in order.\n  - **count (LPT \u2014 longest processing time first)**:\n    - Order: `ordered = sorted(enumerate(units), key=lambda pair: (-pair[1].weight, pair[1].ordinal, pair[0]))`. This is the exact tie-breaking rule: **descending weight; on equal weight, ascending unit ordinal (collection order); final fallback is the original list index**. `sorted` is stable but the key already fully determines order.\n    - **Pins first**: units whose index appears in `pins` are appended to the requested bucket(s) and their weight is accumulated into `worker_loads[worker]` *before* LPT runs (so pins load the buckets first).\n    - **Greedy LPT**: iterate `ordered` in that order; pick `min(range(num_workers), key=lambda worker: (worker_loads[worker], worker))` \u2014 i.e., the **least-loaded worker, ties broken by lowest worker index** \u2014 append the unit there and add its weight.\n  - Both strategies return `list[list[Unit]]` in worker order; each bucket preserves the order units were appended (LPT insertion order, not weight order).\n- Supporting symbols: `plan_dict` / `format_plan_text` (plan serialization, `[pinned]`/`[auto]` markers), `Shard`/`Unit.shard()` in `scheduling.py`/`api.py`, and `BalanceStrategy = Literal[\"round-robin\", \"count\"]` in `plugin.py`. The call site is `Coordinator._build_plan` \u2192 `assign_units(units, num_workers, balance=self.balance, pins=pins)` (coordinator.py:223), with pins from `_resolve_pins` via the `pytest_parallel_shard_worker` hook.\n\n## Tests\n- **`tests/test_campaign.py`**\n  - `test_default_balance_is_count_in_plugin` (~L53): heavy 3-test file lands first with `balance=\"count\"`.\n  - `test_lpt_deterministic_ties_and_round_robin_units` (L66): units a.py(2 tests, ord 0), b.py(2, ord 1), c.py(1, ord 2) \u2192 LPT gives `[[\"a.py\",\"c.py\"],[\"b.py\"]]` \u2014 the equal-weight tie (a vs b, both weight 2.0) is broken by **ordinal**, sending a.py to worker 0 and b.py to worker 1.\n  - `test_hooks_weights_groups_and_pin_via_plan` (L88): `pytest_parallel_file_groups` hook pins `db` units onto one worker via the plan.\n  - Group marker tests and plan assertions (~L305\u2013351).\n- **`tests/test_partition.py`**\n  - `test_parallel_group_combines_connected_files_without_mutating_nodeid` (~L288): f1.py(db) + f3.py(db,cache) + f4.py(cache) end up in one bucket ([f1,f3,f4]) vs f2 alone \u2014 transitive closure through shared groups.\n  - `test_parallel_group_rejects_empty_or_non_string_names` (~L303).\n  - `test_merged_units_preserve_shard_metadata` (~L390): merge of a{db}, b{}, c{db,cache} \u2192 single unit with `files == (a.py, c.py)`, `groups == ('cache','db')` (sorted), summed weight 5.0, representative `ordinal == 0`; b.py stays separate.\n  - `test_count_assignment_honors_pins_and_plan` (~L410): pins={1:0} then greedy LPT over the rest; also asserts exact `plan_dict`/`format_plan_text` output.\n  - `test_count_accumulates_loads_for_pinned_and_unpinned_units` (~L443): pin weights accumulate before LPT (a\u2192w0, b\u2192w0, c\u2192w1 pinned; then f.py to w0, d/e to w1).\n  - `test_count_balance_preserves_small_positive_weights` (~L490): tiny distinct weights split 3e-20 vs 2e-20+1e-20.\n- **`tests/test_differential_stress.py`**\n  - `test_schedule_imbalance_and_benchmark_metrics` (~L293): end-to-end `-j 2` runs; asserts `count` achieves `imbalance_ratio == 1.0` vs `round-robin > 1.5` on a skewed (40/4/40/4) suite.\n\n---\n\n## FINAL ANSWER\n\n**(a) Count-balanced LPT scheduling** \u2014 implemented in `src/pytest_parallel/scheduling.py`, `assign_units(..., balance=\"count\")`.\n- **Ordering**: units sorted by key `(-weight, ordinal, index)` \u2014 descending weight, ties broken by **ascending `Unit.ordinal`** (assigned in first-seen collection order in `Coordinator._build_units`, `coordinator.py` `ordinal=len(files)`), final tie-break by list position.\n- **Bucket selection**: pinned units (from `pytest_parallel_shard_worker` pins) are placed first and their weights preloaded; each remaining unit goes to the least-loaded worker, ties broken by **lowest worker index** (`min(..., key=(load, worker))`). Bucket contents keep insertion order.\n- **Tests**: `tests/test_campaign.py::test_lpt_deterministic_ties_and_round_robin_units` (ordinal tie-break) and `::test_default_balance_is_count_in_plugin`; `tests/test_partition.py::test_count_assignment_honors_pins_and_plan`, `::test_count_accumulates_loads_for_pinned_and_unpinned_units`, `::test_count_balance_preserves_small_positive_weights`; end-to-end `tests/test_differential_stress.py::test_schedule_imbalance_and_benchmark_metrics`.\n\n**(b) Transitive file-group merging** \u2014 implemented in `src/pytest_parallel/scheduling.py`, `merge_units(...)`, fed by `Coordinator._build_units` (marker hook `_extract_parallel_groups` at `coordinator.py:1451` plus the `pytest_parallel_file_groups` hook).\n- **Mechanism**: union-find over group names shared by files, giving the transitive closure of connected components; ungrouped files stay singletons.\n- **Ordering**: within a merged `Unit`, `files` are in ascending input ordinal order; the component's `ordinal` is that of the **first file seen** (lowest ordinal) for the component's root group; `Unit.groups` is **deduplicated and sorted**; components are emitted in first-appearance order.\n- **Tests**: `tests/test_partition.py::test_parallel_group_combines_connected_files_without_mutating_nodeid` (bucket-level transitivity: `{db, cache}` merged via f3.py), `::test_merged_units_preserve_shard_metadata` (files `(a.py, c.py)`, sorted groups `('cache','db')`, representative ordinal 0), `::test_parallel_group_rejects_empty_or_non_string_names`; hook path in `tests/test_campaign.py::test_hooks_weights_groups_and_pin_via_plan`.\n\nNo commits or edits were made \u2014 inspection only.",
+        "finish_reasons": [
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "stop"
+        ],
+        "first_generated_elapsed": 3.922,
+        "first_tool_elapsed": 4.793,
+        "malformed_events": 0,
+        "retries": 0,
+        "returncode": 0,
+        "timed_out": false,
+        "tool_seconds": 0.095,
+        "turn_exceeded": false,
+        "turn_starts": 10,
+        "usage": {
+          "cacheRead": 81806,
+          "cacheWrite": 0,
+          "input": 36790,
+          "output": 3151,
+          "reasoning": 397
+        },
+        "usage_responses": 10
+      },
+      "task": {
+        "id": "s2-lpt-groups",
+        "prompt": "This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. For Python checks use `PYTHONPATH=\"$PWD/src\" /Users/josh/d/qwen-experiment/.work/venv-task/bin/python -m pytest -p no:parallel ...` from the repository root. Locate the implementation and tests for count-balanced LPT scheduling and transitive file-group merging. Explain ordering and tie-breaking precisely, with exact files/symbols. End with a concise FINAL ANSWER section.",
+        "required": [
+          "src/pytest_parallel/scheduling.py",
+          "merge_units",
+          "assign_units",
+          "weight",
+          "ordinal",
+          "tests/test_partition.py"
+        ],
+        "role": "scout"
+      }
+    },
+    "s3-network": {
+      "cwd": "/Users/josh/d/qwen-experiment/.work/workspaces/primary/rep1-c1/s3-network",
+      "outdir": "/Users/josh/d/qwen-experiment/lab/results/primary/rep1/c1/attempts/s3-network",
+      "pi": {
+        "assistant_turns": 8,
+        "compactions": 0,
+        "dispatch_offset": 720.9902772500063,
+        "elapsed": 96.9721542079933,
+        "events": 520,
+        "final_text": "# Network Isolation in pytest-parallel: How It Works and What Proves It\n\n## Architecture: where the guard lives\n\n**1. Enforcement point \u2014 `src/pytest_parallel/plugin.py`, `pytest_runtest_protocol` (lines ~196\u2013208):**\n\n```python\n@pytest.hookimpl(hookwrapper=True, tryfirst=True)\ndef pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None):\n    if item.get_closest_marker(\"enable_network\") is not None:\n        yield\n        return\n    if os.environ.get(\"_PYTEST_PARALLEL_WORKER\") != \"1\":\n        yield\n        return\n    from .network import network_blocked\n    with network_blocked():\n        yield\n```\n\nThree gating decisions, in order:\n- **Marker exemption**: `@pytest.mark.enable_network` (registered at `plugin.py:51` via `config.addinivalue_line`) skips the guard for that test.\n- **Worker-only restriction**: the guard is installed only when the env var `_PYTEST_PARALLEL_WORKER == \"1\"`. That variable is set exclusively by the coordinator when spawning workers \u2014 `src/pytest_parallel/coordinator.py:610` (`env[\"_PYTEST_PARALLEL_WORKER\"] = \"1\"`). Serial pytest (`--serial`) and the controller process never see it, so sockets are untouched. Notably, `worker.py` itself contains **no** network-guard code \u2014 the guard is purely a test-protocol hookwrapper, applied around each test's runtest protocol inside a worker.\n\n**2. The guard \u2014 `src/pytest_parallel/network.py`:**\n\n- `network_blocked()` (contextmanager, line 36) monkeypatches:\n  - `_SOCKET_METHODS`: 17 `socket.socket` methods (`accept`, `bind`, `connect`, `connect_ex`, `listen`, `recv*`, `send*`, `sendto`, `sendmsg`, `sendfile`, \u2026) with `_guard_network_operation` wrappers.\n  - `_RESOLVER_FUNCTIONS`: `getaddrinfo`, `gethostbyaddr`, `gethostbyname`, `gethostbyname_ex`, `getnameinfo` with `_guard_resolver`.\n  - A `finally` block restores every original attribute in reverse order \u2014 so after each test the socket API is bit-for-bit the original object (proven by identity checks in tests below).\n\n- `_guard_network_operation` (line 91):\n  - **AF_UNIX always allowed** (`sock.family == AF_UNIX` short-circuits to `original`) \u2014 Unix domain sockets are not network.\n  - **Hot-path cache**: `_PEER_LOOPBACK` (a `weakref.WeakKeyDictionary` keyed on socket objects, line 55) caches the loopback verdict after `connect`/`connect_ex` succeed and after `accept` returns a peer socket. For \"hot\" methods (`_HOT_METHODS`: recv/send family), if no explicit address argument is present and a cache entry exists, the cached verdict decides with zero per-call address inspection \u2014 this is the performance optimization.\n  - Otherwise `_targets_loopback(sock, name, args, kwargs)` decides; non-loopback raises `PermissionError(_BLOCKED_MESSAGE)` \u2014 \"Network access outside loopback is disabled by pytest-parallel; use @pytest.mark.enable_network to allow it for this test\" (lines 29\u201331).\n\n- `_targets_loopback` (line 130) \u2014 the **local exceptions**:\n  - `bind` to `(\"\", b\"\")` \u2192 allowed (line 168).\n  - `bind`/`listen`/`accept` with unspecified addresses (`0.0.0.0`, `::` via `ipaddress.ip_address(...).is_unspecified`, `_is_unspecified_host` line 186) \u2192 allowed.\n  - Connect/sendto/sendmsg/recv targets: allowed if `_is_loopback_host` (line 205: `localhost`, `127.0.0.0/8`, `::1`, IPv4-mapped `::ffff:127.x`) **or** `_is_local_hostname` (line 190: the machine's own hostname from `socket.gethostname()`, case-folded, dot-stripped, or short-name).\n  - `accept`/`listen` inspect `getsockname()`; recv methods inspect `getpeername()` with `getsockname()` fallback.\n\n- `_guard_resolver` (line 176): `None`, `\"\"`, `b\"\"` addresses pass through unguarded (needed for `AI_PASSIVE` binds); loopback, unspecified, and local-hostname lookups pass; anything external raises `PermissionError`.\n\n**Known limitation** (documented in `README.md:149`): the guard only intercepts Python's `socket` API; native extensions/direct syscalls bypass it.\n\n## Tests that prove it\n\n| Test | File:line | What it proves |\n|---|---|---|\n| `test_network_policy_and_loopback_exception` | `tests/test_integration.py:38` | End-to-end subprocess run with `-j 1`: external connect (`192.0.2.1:80`) and `getaddrinfo('example.com')` raise `PermissionError` matching `outside loopback`; loopback bind on `127.0.0.1`/`''`/`b''` + connect + accept + send/recv works (parametrized \u00d73); embedded `test_marker_allows_network` (line 75) verifies the marker test sees the original `socket.socket.connect`. Asserts `6 passed`. |\n| `test_serial_network_is_not_guarded` | `tests/test_integration.py:112` | Under `--serial`, `socket.socket.connect is ORIGINAL` holds and external-capable APIs (`getaddrinfo`) work \u2014 proving the guard never activates outside workers. |\n| `test_network_blocked_allows_local_bind_and_hostname` | `tests/test_integration.py:93` | Unit-level: under `network_blocked()`, `getaddrinfo(None, ..., AI_PASSIVE)`, hostname `''`, and `socket.gethostname()` lookups are allowed; `bind((\"0.0.0.0\", 0))` + `listen()` succeed. |\n| `test_network_address_and_resolver_boundary` | `tests/test_integration.py:265` | Exhaustive matrix with monkeypatched spies: allowed resolvers (`None`, `''`, `b''`, `localhost`, `LOCALHOST.`, `127.0.0.1`, `::1`, `::ffff:127.0.0.1`, `0.0.0.0`, local hostname); blocked resolvers (`192.0.2.1`, `example.invalid`, `b'\\xff'` \u2014 invalid bytes, no crash); allowed connects vs blocked connects (`0.0.0.0` is blocked for *connect* but allowed for *bind*); asserts spies never saw `192.0.2.1` and originals were restored (`getaddrinfo is fake_lookup`). |\n| `test_network_guard_installed_wheel_spawn` | `tests/test_integration.py:300` | Builds and installs a wheel, runs with `--parallel-start-method=spawn` in a clean env; proves `_PYTEST_PARALLEL_WORKER == \"1\"` inside the worker, guard installed on the installed package, user monkeypatched `connect`/`getaddrinfo` still sees guards applied (loopback + AF_UNIX allowed, external blocked, `PermissionError` raised), and the `enable_network`-marked `test_restored` sees the user's functions restored after the guarded test. |\n| `test_network_hot_path_caches_peer_and_still_blocks_external` | `tests/test_backlog.py:45` | 20 iterations of loopback `sendall`/`recv` (exercises the `_PEER_LOOPBACK` WeakKeyDictionary hot path), then external `connect` and UDP `sendto((\"192.0.2.1\", 9))` still raise `PermissionError`. |\n| `test_connected_unix_socket_sendmsg_is_allowed` | `tests/test_backlog.py:65` | AF_UNIX sockets (`bind`/`connect`/`accept`/`sendmsg`/`recv`) fully allowed under the guard. |\n\n`AGENTS.md:23` explicitly designates `test_network_policy_and_loopback_exception`, `test_marker_allows_network`, and `test_serial_network_is_not_guarded` as the evidence for this feature; `AGENTS.md:40` states the policy (block outside loopback in workers only; allow loopback, Unix sockets, local bind addresses, local hostname).\n\nFINAL ANSWER:\nNetwork isolation is implemented in `src/pytest_parallel/network.py` (`network_blocked()`, which monkeypatches 17 `socket.socket` methods plus 5 resolver functions with `_guard_network_operation`/`_guard_resolver` wrappers and restores originals in a `finally` block). It is restricted to parallel workers solely by the gate in `plugin.py::pytest_runtest_protocol`: the guard wraps each test's protocol only when `os.environ[\"_PYTEST_PARALLEL_WORKER\"] == \"1\"` \u2014 a variable set only by `coordinator.py:610` when spawning workers \u2014 so serial runs and the controller are untouched. Violations raise `PermissionError(\"Network access outside loopback is disabled...\")`. Exceptions: `AF_UNIX` sockets always pass; loopback (`localhost`, `127.0.0.0/8`, `::1`, `::ffff:127.x`), unspecified bind addresses (`''`, `None`, `0.0.0.0`, `::`), the local hostname (`_is_local_hostname`), and resolver calls with empty/None hosts are allowed; a `weakref.WeakKeyDictionary` (`_PEER_LOOPBACK`) caches peer verdicts after `connect`/`accept` to keep hot send/recv paths cheap; `@pytest.mark.enable_network` exempts a test entirely. Proof tests: `tests/test_integration.py::test_network_policy_and_loopback_exception` (line 38, end-to-end block + loopback + marker restore), `::test_serial_network_is_not_guarded` (line 112, serial unguarded), `::test_network_blocked_allows_local_bind_and_hostname` (line 93), `::test_network_address_and_resolver_boundary` (line 265, exhaustive address matrix + restore), `::test_network_guard_installed_wheel_spawn` (line 300, installed wheel + spawn), and `tests/test_backlog.py::test_network_hot_path_caches_peer_and_still_blocks_external` (line 45, hot-path cache) plus `::test_connected_unix_socket_sendmsg_is_allowed` (line 65, AF_UNIX). Documented caveat (README.md:149): native/direct syscalls bypass the guard.",
+        "finish_reasons": [
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "stop"
+        ],
+        "first_generated_elapsed": 3.987,
+        "first_tool_elapsed": 6.044,
+        "malformed_events": 0,
+        "retries": 0,
+        "returncode": 0,
+        "timed_out": false,
+        "tool_seconds": 0.11,
+        "turn_exceeded": false,
+        "turn_starts": 8,
+        "usage": {
+          "cacheRead": 57266,
+          "cacheWrite": 0,
+          "input": 13578,
+          "output": 3420,
+          "reasoning": 181
+        },
+        "usage_responses": 8
+      },
+      "task": {
+        "id": "s3-network",
+        "prompt": "This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. For Python checks use `PYTHONPATH=\"$PWD/src\" /Users/josh/d/qwen-experiment/.work/venv-task/bin/python -m pytest -p no:parallel ...` from the repository root. Explain how network isolation is restricted to parallel workers, how loopback and local exceptions work, and which tests prove it. Use exact files/symbols. End with a concise FINAL ANSWER section.",
+        "required": [
+          "src/pytest_parallel/network.py",
+          "network_blocked",
+          "enable_network",
+          "loopback",
+          "tests/test_integration.py"
+        ],
+        "role": "scout"
+      }
+    },
+    "s4-worker-reconcile": {
+      "cwd": "/Users/josh/d/qwen-experiment/.work/workspaces/primary/rep1-c1/s4-worker-reconcile",
+      "outdir": "/Users/josh/d/qwen-experiment/lab/results/primary/rep1/c1/attempts/s4-worker-reconcile",
+      "pi": {
+        "assistant_turns": 15,
+        "compactions": 1,
+        "dispatch_offset": 903.0438811669592,
+        "elapsed": 245.26090725004906,
+        "events": 872,
+        "final_text": "All evidence is now gathered. Here is the evidence-based analysis.\n\n# How pytest-parallel reconciles malformed/truncated worker JSONL streams and premature worker exits \u2014 with no false-green path\n\n## 1. The trust model: the worker's own exit code is never trusted\n\nThe coordinator never lets a worker's `exitcode` or self-reported `session_finish` declare success on its own. After every worker process dies, each worker is run through `Coordinator._reconcile_worker` (`src/pytest_parallel/coordinator.py:1130`), which independently recomputes whether the worker's stream accounts for everything it was assigned.\n\nKey state tracked per worker in `WorkerState` (`src/pytest_parallel/coordinator.py:148\u2013160`):\n- `assigned` / `assigned_set`, `completed` / `completed_set`, `failed_nodeids`, `current_test`, `protocol_errors` (line 152)\n- `session_finished` / `session_exitstatus` (lines 149\u2013150) \u2014 only set when a valid `session_finish` event is actually parsed (lines 1125\u20131126)\n- `unreported` property (line 159): `[nodeid for nodeid in self.assigned if nodeid not in self.completed_set]` \u2014 the ground truth for whether every assigned test was accounted for.\n\nThe monitor loop (`coordinator.py:665\u2013690`) drains workers, then does a final `join(timeout=1.0)` + `_read_worker_events(..., final=True)` pass, then `_reconcile_worker(...)` for **every** worker \u2014 including ones that exited cleanly.\n\n## 2. Malformed / truncated JSONL handling (`_read_worker_events`, coordinator.py:742\u2013790)\n\nEach failure mode appends to `state.protocol_errors` \u2014 it never silently discards data:\n\n| Corruption | Location | Diagnostic |\n|---|---|---|\n| Missing result file entirely | L748\u2013750 | `\"worker {id} result file is missing\"` |\n| Trailing partial line at EOF (final read only) | L759\u2013767 (`if not raw_bytes.endswith(b\"\\n\")`) | `\"truncated JSONL event at EOF from worker {id}: {snippet[:120]!r}\"` |\n| Invalid UTF-8 | L771\u2013774 (`UnicodeDecodeError`) | `\"invalid UTF-8 JSONL event from worker {id}\"` |\n| Empty line | L776\u2013777 | `\"empty JSONL line from worker {id}\"` |\n| Bad JSON | L780\u2013783 (`json.JSONDecodeError`) | `\"malformed JSON event from worker {id}: {exc.msg}\"` |\n| JSON but not an object | L785\u2013788 | `\"non-object JSON event from worker {id}: {type}\"` |\n| Wrong protocol version | L803\u2013807 in `_process_worker_event` | `\"unsupported protocol version {v!r}\"` |\n| Events after `session_finish` | L810\u2013813 | `\"event {type!r} received after session_finish\"` |\n| Unknown event type | (grep `unknown event type`, L835) | `\"unknown event type\"` |\n| Worker `internal_error` event | L829\u2013831 | `\"worker {id} internal error: {excrepr}\"` |\n\nTwo subtle anti-false-green details:\n- **Partial-line buffering:** during non-final reads, a line without `\\n` breaks the loop *without* advancing `state.offset` past it (the `break` at L768 happens before `consumed_bytes += len(raw_bytes)` in the non-final path \u2014 `consumed_bytes` is only incremented for the truncated tail when `final` is true). So an incomplete tail is held back for the next read, never misparsed. Test: `test_partial_jsonl_line_is_buffered_until_newline` (`tests/test_p0_correctness.py:556`).\n- **Errors don't stop parsing:** after a protocol error the loop `continue`s, so later valid events still replay. Test: `test_real_worker_stream_interleaved_errors_preserve_later_events` (`tests/test_p0_correctness.py:859`) asserts `rc == TESTS_FAILED`, the diagnostic appears, *and* `(\"call\", \"passed\")` is still observed by the terminal.\n\n## 3. Premature-exit reconciliation (`_reconcile_worker`, coordinator.py:1130\u20131259)\n\n`failure_reasons` accumulates *all* applicable evidence, independent of one another:\n1. Every `protocol_errors` entry (L1147).\n2. If the worker died mid-test: `\"worker {id} terminated prematurely ({exit_desc}) during {nodeid}\"` (L1150\u20131153), where `_format_exit_status` (L1350\u20131358) distinguishes `\"killed by signal N (NAME), exit code M\"` from plain `\"exit code M\"`.\n3. Worker self-reported an early stop: `\"worker {id} stopped early: {shouldstop}\"` (L1155\u20131158, from `session_shouldstop` captured at L1128).\n4. No `session_finish` event seen and no in-flight test: `\"worker {id} exited without completing session ({exit_desc})\"` (L1160\u20131163).\n5. **Assigned tests never reported:** `\"worker {id} left {N} assigned test(s) unreported: {preview}\"` (L1165\u20131172, using `state.unreported`). This is the core false-green guard \u2014 even `os._exit(0)` cannot hide unreported assignments.\n6. **Exit-status cross-check** (L1174\u20131179): even with a clean stream and no reasons above, mismatch between the OS `exitcode`, the worker's `session_exitstatus`, and the expected `1 if failed_nodeids else 0` is itself a failure. A worker that passes every event but exits 1 (or lies with `session_finish exitstatus=0` while the process died with 1) fails reconciliation. Test: `test_reconcile_rejects_contradictory_exit_status` (`tests/test_p0_correctness.py:652`) \u2014 a fully passing, fully-reported stream with `process.exitcode = 1` still yields `session.testsfailed > 0`.\n\nThe only escape hatches are intentionally narrow: global stop with no protocol errors (L1141\u20131142) and a pure collection failure with no in-flight test (L1144\u20131145) \u2014 the latter doesn't mask failures because collection errors are reported through `pytest_collectreport` and already fail the run.\n\nOn failure, the coordinator synthesizes a `pytest.TestReport(outcome=\"failed\")` with the diagnostic longrepr plus the worker's own captured output excerpt, replays it via `pytest_runtest_logstart/logreport/logfinish` (L1204\u20131240), bumps `self._failed` and `session.testsfailed` (L1242\u20131244), and prints a `worker {id} failed ({exit_desc})` terminal block. Because pytest derives the exit code from `testsfailed`, the run cannot report OK.\n\nAdditionally, `plugin.py`'s `pytest_sessionfinish` hookwrapper (`src/pytest_parallel/plugin.py:77\u201384`) only promotes `NO_TESTS_COLLECTED \u2192 OK` when `PLAN_PRINTED` is set **and** `session.testsfailed == 0` \u2014 so the synthesized failures also block that path.\n\n## 4. Regression tests pinning the no-false-green contract (`tests/test_p0_correctness.py`)\n\n**Real end-to-end (via `pytest.main`)**\n- `test_jsonl_protocol_rejects_truncated_and_malformed_streams` (L357): fake process writes an unterminated `'{\"v\": 1, \"type\": \"test_start\", \"nodeid\": '` then sets `exitcode = 0`. Asserts `rc == int(pytest.ExitCode.TESTS_FAILED)` \u2014 a clean exit code 0 cannot mask a truncated stream.\n- `test_real_worker_stream_final_read_rejects_corruption` (L790, parametrized): appends corruption bytes at final read \u2014 `b\"not-json\\n\"` \u2192 \"malformed JSON\", `b\"[]\"` \u2192 \"non-object JSON event\", `b\"\\n\"` \u2192 \"empty JSONL line\", `b'{\"v\":1'` and `b\"\\xff\"` \u2192 \"truncated JSONL\", `v:2` \u2192 \"unsupported protocol version\"; every case asserts `rc == TESTS_FAILED`, and the clean `b\"\"` case still asserts `OK` + \"1 passed\" (proving the checks aren't just always-fail).\n- `test_real_worker_invalid_utf8_inside_json_event_is_rejected` (L822): corrupts UTF-8 inside an otherwise valid event \u2192 \"invalid UTF-8\", `rc == TESTS_FAILED`.\n- `test_missing_worker_stream_is_reported` (L958): deleted result file \u2192 `protocol_errors == [\"worker 0 result file is missing\"]`.\n- `test_truncated_worker_stream_limits_the_diagnostic` (L965): asserts the exact truncated-EOF message and that `_reconcile_worker` yields `session.testsfailed > 0`.\n\n**Premature / hard exits**\n- `test_worker_os_exit_1_cannot_produce_false_success` (L97): `os._exit(1)` mid-suite \u2192 nonzero rc and \"test_hard_exit\" named in output.\n- `test_worker_os_exit_0_mid_suite_cannot_produce_false_success` (L113): `os._exit(0)` mid-suite \u2192 nonzero rc and \"test_unreached\" or \"unreported\" in output (the `unreported` guard at coordinator.py:1165\u20131172).\n- `test_worker_sigkill_reports_signal_and_last_test` (L134): SIGKILL \u2192 signal number and killed test in output (via `_format_exit_status`, coordinator.py:1355).\n- `test_worker_replays_a_subtest_before_reporting_a_crash` (L79): `os._exit(7)` \u2014 the passing subtest is still replayed first, then \"exit code 7\" surfaces and rc is `TESTS_FAILED`.\n- `test_worker_early_pytest_exit_does_not_pass_unrun_tests` (L147): `pytest.exit(..., returncode=0)` with unrun tests \u2192 nonzero rc (via `session_shouldstop` \u2192 \"stopped early\" at coordinator.py:1155\u20131158 and the unreported guard).\n\n**Unit-level protocol tests**\n- `test_protocol_validation_rejects_invalid_events` (L636): parametrized table (version, unknown type, bad JSON, non-object, duplicate collection, unassigned test, invalid outcome/phase/duration, phase transitions, incomplete phase reports) \u2014 each asserts the error substring *and* `session.testsfailed > 0` after reconcile.\n- `test_partial_jsonl_line_is_buffered_until_newline` (L556) and `test_complete_events_before_partial_line_are_not_replayed` (L928): partial tails are buffered (offset stays 0) and completed lines before a partial one are not double-replayed.\n- `test_report_event_rejections` (L454) and `test_report_event_without_active_test` (L468): per-event semantic validation before any completion is recorded.\n\n## FINAL ANSWER\n\npytest-parallel prevents false-green runs by making worker exit codes and self-reported success **advisory only**, and requiring the coordinator to independently reconcile every worker's JSONL evidence stream against its assignment before declaring success.\n\n1. **Corruption is always recorded, never swallowed** \u2014 in `Coordinator._read_worker_events` (`src/pytest_parallel/coordinator.py:742\u2013790`): truncated tail at EOF (L765\u2013767), invalid UTF-8 (L774), empty lines (L777), malformed JSON (L781\u2013783), non-object JSON (L785\u2013788), bad protocol version (L805), post-`session_finish` events (L811), unknown event types, and worker `internal_error` events all append to `state.protocol_errors`, and parsing continues past each error so valid later events still replay. Partial trailing lines are buffered by `offset` accounting rather than misparsed.\n2. **Premature exits are reconciled centrally** \u2014 `Coordinator._reconcile_worker` (`coordinator.py:1130`) runs for every worker after the final drain pass (L685\u2013690) and collects *all* failure evidence: protocol errors, \"terminated prematurely \u2026 during {nodeid}\" with signal-aware exit descriptions (`_format_exit_status`, L1350\u20131358), \"stopped early\", \"exited without completing session\", any assigned-but-`unreported` nodeids (`WorkerState.unreported`, L159), and even a clean-looking stream whose process/session exit codes contradict expectations (L1174\u20131179). Any reason produces a synthesized failed `TestReport` replayed into pytest plus `session.testsfailed += 1` (L1204\u20131244), forcing exit code `TESTS_FAILED`; `plugin.py:77\u201384` also refuses its OK-promotion when `session.testsfailed` is nonzero.\n3. **Regression coverage pins each path** \u2014 `tests/test_p0_correctness.py`: `test_jsonl_protocol_rejects_truncated_and_malformed_streams` (L357, exitcode 0 + truncated stream still fails), `test_real_worker_stream_final_read_rejects_corruption` (L790), `test_real_worker_invalid_utf8_inside_json_event_is_rejected` (L822), `test_real_worker_stream_interleaved_errors_preserve_later_events` (L859), `test_missing_worker_stream_is_reported` (L958), `test_truncated_worker_stream_limits_the_diagnostic` (L965), `test_worker_os_exit_1/os_exit_0_cannot_produce_false_success` (L97/L113), `test_worker_sigkill_reports_signal_and_last_test` (L134), `test_worker_early_pytest_exit_does_not_pass_unrun_tests` (L147), `test_reconcile_rejects_contradictory_exit_status` (L652), `test_protocol_validation_rejects_invalid_events` (L636), and the partial-line buffering tests (L556, L928).\n\nNet effect: the only way a worker run is reported green is if its JSONL stream parses cleanly, its `session_finish` is valid, every assigned nodeid has a complete, phase-consistent `test_finish`, and its exit statuses are mutually consistent \u2014 otherwise reconciliation synthesizes a failure that pytest turns into a nonzero exit code.",
+        "finish_reasons": [
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "toolUse",
+          "stop"
+        ],
+        "first_generated_elapsed": 4.212,
+        "first_tool_elapsed": 5.106,
+        "malformed_events": 0,
+        "retries": 0,
+        "returncode": 0,
+        "timed_out": false,
+        "tool_seconds": 0.134,
+        "turn_exceeded": false,
+        "turn_starts": 15,
+        "usage": {
+          "cacheRead": 147558,
+          "cacheWrite": 0,
+          "input": 44789,
+          "output": 5358,
+          "reasoning": 903
+        },
+        "usage_responses": 15
+      },
+      "task": {
+        "id": "s4-worker-reconcile",
+        "prompt": "This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. For Python checks use `PYTHONPATH=\"$PWD/src\" /Users/josh/d/qwen-experiment/.work/venv-task/bin/python -m pytest -p no:parallel ...` from the repository root. Identify how malformed or truncated worker JSONL and premature worker exits are reconciled so they cannot produce false-green test runs. Cite exact implementation and regression tests. End with a concise FINAL ANSWER section.",
+        "required": [
+          "src/pytest_parallel/coordinator.py",
+          "_reconcile_worker",
+          "protocol_errors",
+          "tests/test_p0_correctness.py"
+        ],
+        "role": "scout"
+      }
+    }
+  },
+  "batch_elapsed_seconds": 1274.988508874958,
+  "concurrency": 1,
+  "evaluations": {
+    "m1-weight-zero": {
+      "accepted": true,
+      "changed": [
+        "src/pytest_parallel/scheduling.py",
+        "tests/test_campaign.py"
+      ],
+      "checks": {
+        "agent_tests_fail_on_defect": true,
+        "agent_tests_pass": true,
+        "behavior": true,
+        "only_task_files_changed": true,
+        "pristine_tests_pass": true,
+        "test_added": true
+      },
+      "kind": "mechanic-external"
+    },
+    "m2-lpt-order": {
+      "accepted": true,
+      "changed": [
+        "src/pytest_parallel/scheduling.py",
+        "tests/test_partition.py"
+      ],
+      "checks": {
+        "agent_tests_fail_on_defect": true,
+        "agent_tests_pass": true,
+        "behavior": true,
+        "only_task_files_changed": true,
+        "pristine_tests_pass": true,
+        "test_added": true
+      },
+      "kind": "mechanic-external"
+    },
+    "m3-group-merge": {
+      "accepted": true,
+      "changed": [
+        "src/pytest_parallel/scheduling.py",
+        "tests/test_partition.py"
+      ],
+      "checks": {
+        "agent_tests_fail_on_defect": true,
+        "agent_tests_pass": true,
+        "behavior": true,
+        "only_task_files_changed": true,
+        "pristine_tests_pass": true,
+        "test_added": true
+      },
+      "kind": "mechanic-external"
+    },
+    "m4-group-whitespace": {
+      "accepted": true,
+      "changed": [
+        "src/pytest_parallel/scheduling.py",
+        "tests/test_campaign.py"
+      ],
+      "checks": {
+        "agent_tests_fail_on_defect": true,
+        "agent_tests_pass": true,
+        "behavior": true,
+        "only_task_files_changed": true,
+        "pristine_tests_pass": true,
+        "test_added": true
+      },
+      "kind": "mechanic-external"
+    },
+    "s1-entry-scheduling": {
+      "accepted": true,
+      "invalid_citations": [],
+      "kind": "scout-static",
+      "missing": []
+    },
+    "s2-lpt-groups": {
+      "accepted": true,
+      "invalid_citations": [],
+      "kind": "scout-static",
+      "missing": []
+    },
+    "s3-network": {
+      "accepted": true,
+      "invalid_citations": [],
+      "kind": "scout-static",
+      "missing": []
+    },
+    "s4-worker-reconcile": {
+      "accepted": true,
+      "invalid_citations": [],
+      "kind": "scout-static",
+      "missing": []
+    }
+  },
+  "repetition": 1,
+  "run_id": "primary",
+  "tasks": 8,
+  "verified_tasks_per_hour": 22.588438875745588,
+  "wall_start": 1796368257.6434848
+}

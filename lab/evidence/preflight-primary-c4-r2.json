@@ -1,0 +1,17 @@
+{
+  "checks": {
+    "ac_power": true,
+    "disk_gt_30gb": true,
+    "server_running": true
+  },
+  "free_gb": 95.00003814697266,
+  "loadavg": [
+    3.88232421875,
+    3.21435546875,
+    2.88330078125
+  ],
+  "ok": true,
+  "power": "Now drawing from 'AC Power'\n -InternalBattery-0 (id=7340131)\t38%; charging; 4:26 remaining present: true",
+  "server_pid": 25947,
+  "swap": "vm.swapusage: total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)"
+}

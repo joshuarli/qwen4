@@ -120,6 +120,9 @@ def cmd_setup(args) -> int:
         "task_source": str(SOURCE_REPO),
         "task_revision": SOURCE_REV,
         "pytest_version": "9.2.0",
+        "model_base_repo": "Qwen/Qwen4-35B-A3B",
+        "model_base_revision": "849378c8db0d4537b7c6731738147378729d8920",
+        "omlx_extra_packages": ["xgrammar==0.2.9", "apache-tvm-ffi==0.1.11"],
     })
     cmd_host(args)
     cmd_prepare_tasks(args)

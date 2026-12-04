@@ -1,0 +1,29 @@
+{
+  "cmd": [
+    "/Users/josh/.local/bin/pi",
+    "--session-dir",
+    "/Users/josh/d/qwen-experiment/lab/evidence/integration-probe-1796366707/mechanic/session",
+    "--mode",
+    "json",
+    "--offline",
+    "--no-extensions",
+    "--no-mcp",
+    "--no-skills",
+    "--no-context-files",
+    "--no-approve",
+    "--provider",
+    "omlx-qwen4-local",
+    "--model",
+    "Qwen4-35B-A3B-oQ4e-mtp",
+    "--thinking",
+    "low",
+    "--tools",
+    "read,bash,edit,write,grep,find,ls",
+    "--append-system-prompt",
+    "You are a mechanic: apply only the specified change in the current repository, run the named focused check, and report exact proof. Do not commit, reformat unrelated code, weaken tests, or expand scope.",
+    "Change one.txt so it contains exactly `alpha integrated`. Then run `/Users/josh/d/qwen-experiment/.work/venv-task/bin/python -c \"from pathlib import Path; assert Path('one.txt').read_text() == 'alpha integrated'\"` and report proof."
+  ],
+  "cwd": "/Users/josh/d/qwen-experiment/.work/tmp/pi-probe/mech",
+  "role": "mechanic",
+  "worker": 1
+}

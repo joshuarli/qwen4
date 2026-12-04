@@ -1,0 +1,27 @@
+{
+  "elapsed": 11.089979375014082,
+  "finish_reason": "stop",
+  "label": "warmup",
+  "ok": true,
+  "text": "ready",
+  "usage": {
+    "completion_tokens": 1,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "generation_duration": 0.07,
+    "generation_tokens_per_second": 15.16,
+    "input_tokens": 28,
+    "model_load_duration": 9.44,
+    "output_tokens": 1,
+    "prompt_eval_duration": 1.52,
+    "prompt_tokens": 28,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "prompt_tokens_per_second": 18.4,
+    "time_to_first_token": 1.52,
+    "total_time": 1.59,
+    "total_tokens": 29
+  }
+}

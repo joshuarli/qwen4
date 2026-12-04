@@ -1,0 +1,54 @@
+{
+  "captured_with": "the lane commands against a local recording stub instead of oMLX; no inference",
+  "requests": {
+    "mechanic": {
+      "chat_template_kwargs": {
+        "enable_thinking": true,
+        "preserve_thinking": true
+      },
+      "max_tokens": 8192,
+      "model": "Qwen4-35B-A3B-oQ4e-mtp",
+      "pi_exit": 0,
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "temperature": 1,
+      "thinking_budget": 2048,
+      "tools": [
+        "read",
+        "bash",
+        "edit",
+        "write",
+        "grep",
+        "find",
+        "ls"
+      ],
+      "top_k": 20,
+      "top_p": 0.95
+    },
+    "scout": {
+      "chat_template_kwargs": {
+        "enable_thinking": true,
+        "preserve_thinking": true
+      },
+      "max_tokens": 8192,
+      "model": "Qwen4-35B-A3B-oQ4e-mtp",
+      "pi_exit": 0,
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "temperature": 1,
+      "thinking_budget": 2048,
+      "tools": [
+        "read",
+        "grep",
+        "find",
+        "ls"
+      ],
+      "top_k": 20,
+      "top_p": 0.95
+    }
+  }
+}
