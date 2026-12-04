@@ -37,6 +37,7 @@ SOURCE_REPO = Path.home() / "repos" / "pytest-parallel"
 SOURCE_REV = "e978e89"
 BASE_FIXTURE = ROOT / "tasks" / "base" / "pytest-parallel"
 RESULTS = ROOT / "results"
+DEFAULT_CONTEXT = 32768
 WORKSPACES = WORK / "workspaces"
 CORPUS = WORK / "src" / "omlx" / "omlx"
 LONGCTX_CHARS = 104_000
@@ -82,7 +83,7 @@ def server_pid() -> int | None:
     return pid if pid_alive(pid) else None
 
 
-def configure_omlx(mtp: bool) -> None:
+def configure_omlx(mtp: bool, context: int = DEFAULT_CONTEXT) -> None:
     state = ROOT / "omlx-state"
     state.mkdir(parents=True, exist_ok=True)
     write_json(state / "settings.json", {
@@ -99,7 +100,7 @@ def configure_omlx(mtp: bool) -> None:
         "models": {MODEL_ID: {
             "is_pinned": True, "is_default": True, "trust_remote_code": True,
             "qwen4_ple_ssd_offload": True, "mtp_enabled": mtp,
-            "max_context_window": 32768, "max_tokens": 8192,
+            "max_context_window": context, "max_tokens": 8192,
             "temperature": 1.0, "top_p": 0.95, "top_k": 20,
             "ttl_seconds": None,
         }},
@@ -139,7 +140,7 @@ def cmd_start(args) -> int:
     if missing:
         print("model download incomplete; missing: " + ", ".join(missing), file=sys.stderr)
         return 2
-    configure_omlx(mtp=args.mtp == "on")
+    configure_omlx(mtp=args.mtp == "on", context=args.context)
     RUN.mkdir(parents=True, exist_ok=True)
     log = open(RUN / "server.log", "ab", buffering=0)
     env = os.environ.copy()
@@ -151,7 +152,7 @@ def cmd_start(args) -> int:
            "--log-level", "info", "--headless", "--no-hf-cache"]
     proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     (RUN / "server.pid").write_text(str(proc.pid) + "\n")
-    write_json(RUN / "server-command.json", {"cmd": cmd, "env": {"OMLX_BASE_PATH": env["OMLX_BASE_PATH"], "HF_HUB_OFFLINE": "1"}, "pid": proc.pid, "mtp": args.mtp})
+    write_json(RUN / "server-command.json", {"cmd": cmd, "env": {"OMLX_BASE_PATH": env["OMLX_BASE_PATH"], "HF_HUB_OFFLINE": "1"}, "pid": proc.pid, "mtp": args.mtp, "context": args.context})
     deadline = time.time() + args.wait
     while time.time() < deadline:
         if proc.poll() is not None:
@@ -189,14 +190,14 @@ def cmd_stop(args) -> int:
     return 0
 
 
-def pi_agent_config(model_id: str) -> dict:
+def pi_agent_config(model_id: str, context: int) -> dict:
     return {
         "$schema": "https://pi.dev/schemas/models.schema.json",
         "providers": {PROVIDER: {
             "name": "local oMLX Qwen4", "baseUrl": BASE_URL, "api": "openai-completions", "apiKey": "local-qwen4", "authHeader": True,
             "models": [{
                 "id": model_id, "name": "Qwen4 35B A3B oQ4e local", "reasoning": True,
-                "contextWindow": 32768, "maxTokens": 8192, "input": ["text"],
+                "contextWindow": context, "maxTokens": 8192, "input": ["text"],
                 "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
                 "samplingParams": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
                 "compat": {"supportsStore": False, "supportsReasoningEffort": False, "thinkingFormat": "qwen-chat-template", "thinkingTokenBudgetField": "thinking_budget", "maxTokensField": "max_tokens"},
@@ -205,7 +206,7 @@ def pi_agent_config(model_id: str) -> dict:
     }
 
 
-def write_pi_agents(model_id: str = MODEL_ID, workers: int = 4) -> None:
+def write_pi_agents(model_id: str = MODEL_ID, workers: int = 4, context: int = DEFAULT_CONTEXT) -> None:
     settings = {
         "defaultThinkingLevel": "low",
         "thinkingBudgets": {"minimal": 1024, "low": 2048, "medium": 4096, "high": 8192},
@@ -217,7 +218,7 @@ def write_pi_agents(model_id: str = MODEL_ID, workers: int = 4) -> None:
     for index in range(workers):
         directory = ROOT / "pi-agents" / f"w{index + 1}"
         directory.mkdir(parents=True, exist_ok=True)
-        write_json(directory / "models.json", pi_agent_config(model_id))
+        write_json(directory / "models.json", pi_agent_config(model_id, context))
         write_json(directory / "settings.json", settings)
 
 
@@ -571,10 +572,10 @@ def warm_server(timeout: int = 600) -> dict:
     return chat_request([{"role": "user", "content": "Reply with exactly: ready"}], "warmup", timeout=timeout)
 
 
-def restart_with_empty_cache(mtp: str) -> int:
+def restart_with_empty_cache(mtp: str, context: int = DEFAULT_CONTEXT) -> int:
     cmd_stop(argparse.Namespace())
     shutil.rmtree(ROOT / "omlx-state" / "cache", ignore_errors=True)
-    return cmd_start(argparse.Namespace(mtp=mtp, wait=600))
+    return cmd_start(argparse.Namespace(mtp=mtp, context=context, wait=600))
 
 
 def measurement_preflight() -> dict:
@@ -601,9 +602,9 @@ def measurement_preflight() -> dict:
 
 
 def cmd_benchmark(args) -> int:
-    write_pi_agents(workers=4)
+    write_pi_agents(workers=4, context=args.context)
     register_task_plugin()
-    status = restart_with_empty_cache(args.mtp)
+    status = restart_with_empty_cache(args.mtp, args.context)
     if status:
         return status
     preflight = measurement_preflight()
@@ -774,7 +775,7 @@ def longctx_lane(context: str, index: int) -> list[dict]:
 
 
 def cmd_longctx(args) -> int:
-    status = restart_with_empty_cache(args.mtp)
+    status = restart_with_empty_cache(args.mtp, args.context)
     if status:
         return status
     warm_server()
@@ -792,7 +793,7 @@ def cmd_longctx(args) -> int:
     monitor_thread.join(15)
     results = [r for lane in lanes for r in lane]
     ok = all(r["ok"] for r in results)
-    write_json(outdir / "results.json", {"kind": "serving stress probe", "concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "results": results})
+    write_json(outdir / "results.json", {"kind": "serving stress probe", "context_ceiling": args.context, "concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "results": results})
     print(json.dumps({"concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "outdir": str(outdir)}, indent=2))
     return 0 if ok else 1
 
@@ -816,6 +817,7 @@ def main() -> int:
     p = sub.add_parser("start")
     p.add_argument("--mtp", choices=["on", "off"], default="off")
     p.add_argument("--wait", type=int, default=120)
+    p.add_argument("--context", type=int, default=DEFAULT_CONTEXT)
     p.set_defaults(fn=cmd_start)
     sub.add_parser("setup").set_defaults(fn=cmd_setup)
     sub.add_parser("status").set_defaults(fn=cmd_status)
@@ -828,11 +830,13 @@ def main() -> int:
     p = sub.add_parser("longctx")
     p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
     p.add_argument("--mtp", choices=["on", "off"], default="off")
+    p.add_argument("--context", type=int, default=49152)
     p.set_defaults(fn=cmd_longctx)
     p = sub.add_parser("benchmark")
     p.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
     p.add_argument("--repetition", type=int, choices=[1, 2], required=True)
     p.add_argument("--run-id", default="primary")
+    p.add_argument("--context", type=int, default=DEFAULT_CONTEXT)
     p.add_argument("--mtp", choices=["on", "off"], default="off")
     p.set_defaults(fn=cmd_benchmark)
     args = parser.parse_args()

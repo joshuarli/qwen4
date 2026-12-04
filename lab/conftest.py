@@ -1,1 +1,1 @@
-collect_ignore = ["tasks", "results", "models"]
+collect_ignore = ["tasks", "results", "results-superseded", "models"]
