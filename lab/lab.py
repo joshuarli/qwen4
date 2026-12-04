@@ -550,8 +550,46 @@ def run_condition(concurrency: int, repetition: int, run_id: str) -> dict:
     return summary
 
 
+def warm_server(timeout: int = 600) -> dict:
+    return chat_request("Reply with exactly: ready", "warmup", timeout=timeout)
+
+
+def measurement_preflight() -> dict:
+    result = {"server_pid": server_pid(), "checks": {}}
+    try:
+        power = subprocess.run(["pmset", "-g", "batt"], text=True, stdout=subprocess.PIPE, timeout=5).stdout
+        result["checks"]["ac_power"] = "AC Power" in power or "AC attached" in power
+        result["power"] = power.strip()
+    except Exception as exc:
+        result["checks"]["ac_power"] = False
+        result["power_error"] = str(exc)
+    try:
+        swap = subprocess.run(["/usr/sbin/sysctl", "vm.swapusage"], text=True, stdout=subprocess.PIPE, timeout=5).stdout
+        result["swap"] = swap.strip()
+        result["checks"]["no_initial_swap"] = "used = 0.00M" in swap
+    except Exception as exc:
+        result["checks"]["no_initial_swap"] = False
+        result["swap_error"] = str(exc)
+    free_gb = shutil.disk_usage(REPO).free / (1024 ** 3)
+    result["free_gb"] = free_gb
+    result["checks"]["disk_gt_30gb"] = free_gb > 30
+    result["checks"]["server_running"] = server_pid() is not None
+    result["ok"] = all(result["checks"].values())
+    return result
+
+
 def cmd_benchmark(args) -> int:
     write_pi_agents(workers=4)
+    preflight = measurement_preflight()
+    write_json(ROOT / "evidence" / f"preflight-c{args.concurrency}-r{args.repetition}.json", preflight)
+    if not preflight["ok"]:
+        print(json.dumps(preflight, indent=2), file=sys.stderr)
+        return 2
+    warm = warm_server()
+    write_json(ROOT / "evidence" / f"warm-c{args.concurrency}-r{args.repetition}.json", warm)
+    if not warm.get("ok"):
+        print(json.dumps(warm, indent=2), file=sys.stderr)
+        return 2
     summary = run_condition(args.concurrency, args.repetition, args.run_id)
     print(json.dumps({k: summary[k] for k in ("accepted", "tasks", "verified_tasks_per_hour", "batch_elapsed_seconds", "agent_loop_elapsed_seconds")}, indent=2))
     return 0
