@@ -93,6 +93,27 @@ def configure_omlx(mtp: bool) -> None:
     })
 
 
+def cmd_setup(args) -> int:
+    ROOT.joinpath("evidence").mkdir(parents=True, exist_ok=True)
+    write_json(ROOT / "config" / "pins.json", {
+        "omlx_revision": "4acaf21817382d7956dc38de81693b6e9877ce1b",
+        "omlx_version": "0.8.5",
+        "pi_version": "1.5.0",
+        "pi_runtime_release": "63d4796fa623ae95f40f93f207388093e82d48990b3b45bd200547d147994345",
+        "model_repo": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
+        "model_revision": "1818a053e7a73515b84be7661dd628c4db7e375f",
+        "task_source": str(SOURCE_REPO),
+        "task_revision": SOURCE_REV,
+        "pytest_version": "9.2.0",
+    })
+    cmd_host(args)
+    cmd_prepare_tasks(args)
+    write_pi_agents(workers=4)
+    configure_omlx(mtp=False)
+    print("setup complete")
+    return 0
+
+
 def cmd_start(args) -> int:
     if server_pid():
         print(f"server already running pid {server_pid()}")
@@ -716,6 +737,7 @@ def main() -> int:
     p.add_argument("--mtp", choices=["on", "off"], default="off")
     p.add_argument("--wait", type=int, default=120)
     p.set_defaults(fn=cmd_start)
+    sub.add_parser("setup").set_defaults(fn=cmd_setup)
     sub.add_parser("status").set_defaults(fn=cmd_status)
     sub.add_parser("stop").set_defaults(fn=cmd_stop)
     sub.add_parser("models").set_defaults(fn=cmd_models_probe)

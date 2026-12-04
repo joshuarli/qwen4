@@ -1,0 +1,11 @@
+{
+  "model_repo": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
+  "model_revision": "1818a053e7a73515b84be7661dd628c4db7e375f",
+  "omlx_revision": "4acaf21817382d7956dc38de81693b6e9877ce1b",
+  "omlx_version": "0.8.5",
+  "pi_runtime_release": "63d4796fa623ae95f40f93f207388093e82d48990b3b45bd200547d147994345",
+  "pi_version": "1.5.0",
+  "pytest_version": "9.2.0",
+  "task_revision": "e978e89",
+  "task_source": "/Users/josh/repos/pytest-parallel"
+}
