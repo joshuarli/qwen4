@@ -153,7 +153,7 @@ All tasks use a snapshot of `pytest-parallel` at `e978e89`. [tasks/manifest.json
 | MLX / mlx-lm / mlx-vlm / transformers | 0.32.5 / `0d4d3d04` / `36494b42` / 5.25.1 ([full list](evidence/omlx-pip-freeze.txt)) |
 | Model | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` @ `1818a053e7a73515b84be7661dd628c4db7e375f`, 35,221,034,290 bytes, 4.958 effective bits/weight (backbone 4.797), shard hashes verified |
 | Base model | `Qwen/Qwen4-35B-A3B` @ `849378c8db0d4537b7c6731738147378729d8920` |
-| Pi | 1.5.0, runtime release in [config/pins.json](config/pins.json) |
+| Pi | 1.5.0, runtime release `63d4796fa623ae95f40f93f207388093e82d48990b3b45bd200547d147994345` (`config/pins.json` now pins the follow-up stack) |
 | Python / Node / uv | server 3.13.17, tasks 3.15 with pytest 9.2.0 / 26.14.0 / 0.13.12 |
 | Server | 127.0.0.1:18123, 4 concurrent requests, 48 GB memory guard, 2 GB hot cache, 12 GB SSD cache |
 | Sampling | temperature 1.0, top_p 0.95, top_k 20, max 8192 output tokens |

@@ -1,5 +1,8 @@
+import http.server
+import json
 import os
 import shlex
+import threading
 import signal
 import subprocess
 import sys
@@ -20,7 +23,7 @@ def test_pi_attempt_does_not_wait_on_the_runner_stdin(tmp_path, monkeypatch):
     saved = os.dup(0)
     os.dup2(read_end, 0)
     try:
-        result = lab.run_pi("scout", 1, tmp_path, "prompt", tmp_path / "out", timeout_s=5)
+        result = lab.run_pi("scout", 1, lab.PROFILES["baseline"], tmp_path, "prompt", tmp_path / "out", timeout_s=5)
     finally:
         os.dup2(saved, 0)
         for fd in (saved, read_end, write_end):
@@ -72,6 +75,7 @@ import lab
 tmp = Path(sys.argv[2])
 lab.PI, lab.ROOT, lab.WORK = tmp / "pi", tmp / "root", tmp / "work"
 lab.server_pid = lambda: 1
+lab.serving_profile = lambda: ("baseline", lab.PROFILES["baseline"])
 sys.argv = ["lab", "pool", str(tmp / "jobs.tsv"), "--concurrency", "1"]
 raise SystemExit(lab.main())
 """
@@ -104,7 +108,7 @@ def test_a_dead_server_fails_the_condition_with_its_reason(tmp_path, monkeypatch
     monkeypatch.setattr(lab, "server_pid", lambda: None)
     monkeypatch.setattr(lab, "monitor_system", lambda stop, path: stop.wait())
     with pytest.raises(RuntimeError, match="serving process died"):
-        lab.run_condition(2, 1, "dead")
+        lab.run_condition(2, 1, "dead", lab.PROFILES["baseline"])
 
 
 def test_every_documented_example_parses():
@@ -119,3 +123,48 @@ def test_bare_invocation_prints_help_and_a_bad_jobs_file_is_a_usage_error(tmp_pa
     missing = subprocess.run([sys.executable, script, "pool", str(tmp_path / "none.tsv")], capture_output=True, text=True)
     assert bare.returncode == 0 and "lab pool jobs.tsv" in bare.stdout
     assert missing.returncode == 2 and "Traceback" not in missing.stderr
+
+
+class CapturingServer(http.server.ThreadingHTTPServer):
+    bodies: list[dict]
+
+
+class Capture(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.server.bodies.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+        self.send_response(500)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.mark.parametrize(("profile", "role", "kwargs"), [
+    ("baseline", "mechanic", {"enable_thinking": True, "preserve_thinking": True}),
+    ("low", "mechanic", {"enable_thinking": True, "preserve_thinking": True, "reasoning_effort": "low"}),
+    ("low-scout-nothink", "scout", {"enable_thinking": False, "preserve_thinking": True}),
+])
+def test_pinned_pi_sends_the_profile_reasoning_controls(tmp_path, monkeypatch, profile, role, kwargs):
+    server = CapturingServer(("127.0.0.1", 0), Capture)
+    server.bodies = []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(lab, "BASE_URL", f"http://127.0.0.1:{server.server_address[1]}/v1")
+    monkeypatch.setattr(lab, "ROOT", tmp_path)
+    monkeypatch.setattr(lab, "WORK", tmp_path / "work")
+    lab.write_pi_agents(lab.PROFILES[profile], workers=1)
+    try:
+        lab.run_pi(role, 1, lab.PROFILES[profile], tmp_path, "say hi", tmp_path / "out", timeout_s=60)
+    finally:
+        server.shutdown()
+    body = server.bodies[0]
+    assert body["chat_template_kwargs"] == kwargs
+    assert body.get("thinking_budget") == (2048 if kwargs["enable_thinking"] else None)
+
+
+def test_a_drifted_pi_install_refuses_to_start(tmp_path, monkeypatch):
+    fake = tmp_path / "pi"
+    fake.write_text("#!/bin/sh\necho 9.9.9\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(lab, "PI", fake)
+    with pytest.raises(lab.UsageError, match="pins Pi"):
+        lab.verify_stack()

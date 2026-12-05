@@ -1,0 +1,28 @@
+{
+  "what": "Prompt rendered by the live oMLX server (/v1/tokenize then /v1/detokenize) for one user message 'hi'. The first kwargs are what Pi's qwen-chat-template format sends; the second are the low profile; the third is a scout with thinking off.",
+  "omlx_revision": "77f71f3afd7631a16eb5a94b433b42f70f4a65fd",
+  "renders": [
+    {
+      "chat_template_kwargs": {
+        "enable_thinking": true,
+        "preserve_thinking": true
+      },
+      "rendered": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>"
+    },
+    {
+      "chat_template_kwargs": {
+        "enable_thinking": true,
+        "preserve_thinking": true,
+        "reasoning_effort": "low"
+      },
+      "rendered": "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>"
+    },
+    {
+      "chat_template_kwargs": {
+        "enable_thinking": false,
+        "preserve_thinking": true
+      },
+      "rendered": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    }
+  ]
+}

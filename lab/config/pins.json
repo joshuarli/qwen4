@@ -7,11 +7,24 @@
     "xgrammar==0.2.9",
     "apache-tvm-ffi==0.1.11"
   ],
-  "omlx_revision": "4acaf21817382d7956dc38de81693b6e9877ce1b",
+  "omlx_revision": "77f71f3afd7631a16eb5a94b433b42f70f4a65fd",
   "omlx_version": "0.8.5",
-  "pi_runtime_release": "63d4796fa623ae95f40f93f207388093e82d48990b3b45bd200547d147994345",
-  "pi_version": "1.5.0",
+  "pi_runtime_release": "7a98c97c90bcab3ed8afe750ae8ab7dc4da915ca29fcfc67fa74c80c7f2ceddf",
+  "pi_version": "1.8.0",
   "pytest_version": "9.2.0",
   "task_revision": "e978e89",
-  "task_source": "/Users/josh/repos/pytest-parallel"
+  "task_source": "/Users/josh/repos/pytest-parallel",
+  "omlx_source": {
+    "repository": "https://github.com/laputa-systems/omlx",
+    "branch": "qwen4-lab/main-020e17c-pr5981",
+    "upstream_base": "020e17c5b327fd263f30bf9251e6922b940ae366",
+    "merged_pull_requests": [
+      "https://github.com/jundot/omlx/pull/5981 @ c7fc45061d4ca112d023c151892993d179967f0f"
+    ]
+  },
+  "cmake": {
+    "repository": "laputa-systems/cmake-build",
+    "release": "release-973009dec3f690c9d41122d27c6e8f93ef7f7e70",
+    "version": "4.4.5"
+  }
 }

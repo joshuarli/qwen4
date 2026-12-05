@@ -17,8 +17,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 from grading import Grader, patch_text, snapshot
 from telemetry import battery_percent, inference_intervals, memory_summary, overlap_seconds
@@ -28,7 +29,6 @@ REPO = ROOT.parent
 WORK = REPO / ".work"
 OMLX = WORK / "venv-omlx" / "bin" / "omlx"
 TASK_PY = WORK / "venv-task" / "bin" / "python"
-PI = Path.home() / ".local" / "bin" / "pi"
 PORT = 18123
 BASE_URL = f"http://127.0.0.1:{PORT}/v1"
 MODEL_DIR = ROOT / "models" / "Qwen4-35B-A3B-oQ4e-mtp"
@@ -44,6 +44,28 @@ WORKSPACES = WORK / "workspaces"
 CORPUS = WORK / "src" / "omlx" / "omlx"
 LONGCTX_CHARS = 104_000
 MIN_BATTERY_PERCENT = 20
+PINS = json.loads((ROOT / "config" / "pins.json").read_text(encoding="utf-8"))
+PI = Path.home() / ".local" / "share" / "pi-runtime" / "releases" / PINS["pi_runtime_release"] / "bin" / "pi"
+OMLX_SOURCE = WORK / "src" / "omlx"
+
+
+@dataclass(frozen=True)
+class Profile:
+    effort: Literal["template-default", "low"] = "template-default"
+    scout_thinking: bool = True
+    mtp: bool = False
+    context: int = DEFAULT_CONTEXT
+    activation_fp16: bool = False
+    ple_ssd_offload: bool = True
+    chunked_prefill: bool = False
+    concurrent_priority: Literal["balanced", "decode"] = "balanced"
+
+
+PROFILES = {
+    "baseline": Profile(),
+    "low": Profile(effort="low"),
+    "low-scout-nothink": Profile(effort="low", scout_thinking=False),
+}
 
 
 CANCEL = threading.Event()
@@ -114,14 +136,37 @@ def server_pid() -> int | None:
     return pid if pid_alive(pid) else None
 
 
-def configure_omlx(mtp: bool, context: int = DEFAULT_CONTEXT) -> None:
+def resolve_profile(args) -> Profile:
+    profile = PROFILES[args.profile]
+    context = getattr(args, "context", None)
+    return replace(profile, context=context) if context else profile
+
+
+def serving_profile() -> tuple[str, Profile]:
+    if not server_pid():
+        raise UsageError("server is not running; run: lab/bin/lab start --wait 600")
+    record = read_json(RUN / "server-command.json")
+    return record["profile_name"], Profile(**record["profile"])
+
+
+def verify_stack() -> None:
+    reported = subprocess.run([str(PI), "--version"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.strip()
+    if reported != PINS["pi_version"]:
+        raise UsageError(f"{PI} reports {reported!r}; config/pins.json pins Pi {PINS['pi_version']}")
+    revision = subprocess.run(["git", "-C", str(OMLX_SOURCE), "rev-parse", "HEAD"], text=True, stdout=subprocess.PIPE).stdout.strip()
+    if revision != PINS["omlx_revision"]:
+        raise UsageError(f"{OMLX_SOURCE} is at {revision or 'nothing'}; config/pins.json pins oMLX {PINS['omlx_revision']}")
+
+
+def configure_omlx(profile: Profile) -> None:
     state = ROOT / "omlx-state"
     state.mkdir(parents=True, exist_ok=True)
     write_json(state / "settings.json", {
         "version": "1.0",
         "server": {"host": "127.0.0.1", "port": PORT, "log_level": "info"},
         "memory": {"prefill_memory_guard": True, "memory_guard_tier": "custom", "memory_guard_custom_ceiling_gb": 48.0},
-        "scheduler": {"max_concurrent_requests": 4, "concurrent_priority": "balanced"},
+        "scheduler": {"max_concurrent_requests": 4, "concurrent_priority": profile.concurrent_priority,
+                      "chunked_prefill": profile.chunked_prefill},
         "cache": {"enabled": True, "ssd_cache_dir": str(state / "cache"), "ssd_cache_max_size": "12GB", "hot_cache_max_size": "2GB", "initial_cache_blocks": 256},
         "huggingface": {"hf_cache_enabled": False},
         "usage": {"usage_history": True},
@@ -130,8 +175,9 @@ def configure_omlx(mtp: bool, context: int = DEFAULT_CONTEXT) -> None:
         "version": 3,
         "models": {MODEL_ID: {
             "is_pinned": True, "is_default": True, "trust_remote_code": True,
-            "qwen4_ple_ssd_offload": True, "mtp_enabled": mtp,
-            "max_context_window": context, "max_tokens": 8192,
+            "qwen4_ple_ssd_offload": profile.ple_ssd_offload, "mtp_enabled": profile.mtp,
+            "activation_fp16_enabled": profile.activation_fp16,
+            "max_context_window": profile.context, "max_tokens": 8192,
             "temperature": 1.0, "top_p": 0.95, "top_k": 20,
             "ttl_seconds": None,
         }},
@@ -140,24 +186,10 @@ def configure_omlx(mtp: bool, context: int = DEFAULT_CONTEXT) -> None:
 
 def cmd_setup(args) -> int:
     ROOT.joinpath("evidence").mkdir(parents=True, exist_ok=True)
-    write_json(ROOT / "config" / "pins.json", {
-        "omlx_revision": "4acaf21817382d7956dc38de81693b6e9877ce1b",
-        "omlx_version": "0.8.5",
-        "pi_version": "1.5.0",
-        "pi_runtime_release": "63d4796fa623ae95f40f93f207388093e82d48990b3b45bd200547d147994345",
-        "model_repo": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
-        "model_revision": "1818a053e7a73515b84be7661dd628c4db7e375f",
-        "task_source": str(SOURCE_REPO),
-        "task_revision": SOURCE_REV,
-        "pytest_version": "9.2.0",
-        "model_base_repo": "Qwen/Qwen4-35B-A3B",
-        "model_base_revision": "849378c8db0d4537b7c6731738147378729d8920",
-        "omlx_extra_packages": ["xgrammar==0.2.9", "apache-tvm-ffi==0.1.11"],
-    })
     cmd_host(args)
     cmd_prepare_tasks(args)
-    write_pi_agents(workers=4)
-    configure_omlx(mtp=False)
+    write_pi_agents(PROFILES["baseline"], workers=4)
+    configure_omlx(PROFILES["baseline"])
     print("setup complete")
     return 0
 
@@ -174,7 +206,9 @@ def cmd_start(args) -> int:
     if missing:
         print("model download incomplete; missing: " + ", ".join(missing), file=sys.stderr)
         return 2
-    configure_omlx(mtp=args.mtp == "on", context=args.context)
+    verify_stack()
+    profile = resolve_profile(args)
+    configure_omlx(profile)
     RUN.mkdir(parents=True, exist_ok=True)
     log = open(RUN / "server.log", "ab", buffering=0)
     env = os.environ.copy()
@@ -186,7 +220,8 @@ def cmd_start(args) -> int:
            "--log-level", "info", "--headless", "--no-hf-cache"]
     proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     (RUN / "server.pid").write_text(str(proc.pid) + "\n")
-    write_json(RUN / "server-command.json", {"cmd": cmd, "env": {"OMLX_BASE_PATH": env["OMLX_BASE_PATH"], "HF_HUB_OFFLINE": "1"}, "pid": proc.pid, "mtp": args.mtp, "context": args.context})
+    write_json(RUN / "server-command.json", {"cmd": cmd, "env": {"OMLX_BASE_PATH": env["OMLX_BASE_PATH"], "HF_HUB_OFFLINE": "1"}, "pid": proc.pid,
+                                              "profile_name": args.profile, "profile": asdict(profile), "pins": PINS})
     deadline = time.time() + args.wait
     while time.time() < deadline:
         if proc.poll() is not None:
@@ -224,36 +259,49 @@ def cmd_stop(args) -> int:
     return 0
 
 
-def pi_agent_config(model_id: str, context: int) -> dict:
+def thinking_compat(profile: Profile) -> dict:
+    if profile.effort == "template-default":
+        return {"thinkingFormat": "qwen-chat-template"}
+    return {"thinkingFormat": "chat-template", "chatTemplateKwargs": {
+        "enable_thinking": {"$var": "thinking.enabled"}, "preserve_thinking": True,
+        "reasoning_effort": {"$var": "thinking.effort", "omitWhenOff": True}}}
+
+
+def pi_agent_config(model_id: str, profile: Profile) -> dict:
     return {
         "$schema": "https://pi.dev/schemas/models.schema.json",
         "providers": {PROVIDER: {
             "name": "local oMLX Qwen4", "baseUrl": BASE_URL, "api": "openai-completions", "apiKey": "local-qwen4", "authHeader": True,
             "models": [{
                 "id": model_id, "name": "Qwen4 35B A3B oQ4e local", "reasoning": True,
-                "contextWindow": context, "maxTokens": 8192, "input": ["text"],
+                "contextWindow": profile.context, "maxTokens": 8192, "input": ["text"],
                 "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
                 "samplingParams": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
-                "compat": {"supportsStore": False, "supportsReasoningEffort": False, "thinkingFormat": "qwen-chat-template", "thinkingTokenBudgetField": "thinking_budget", "maxTokensField": "max_tokens"},
+                "compat": {"supportsStore": False, "supportsReasoningEffort": False, **thinking_compat(profile),
+                           "thinkingTokenBudgetField": "thinking_budget", "maxTokensField": "max_tokens"},
             }],
         }},
     }
 
 
-def write_pi_agents(model_id: str = MODEL_ID, workers: int = 4, context: int = DEFAULT_CONTEXT) -> None:
-    settings = {
-        "defaultThinkingLevel": "low",
-        "thinkingBudgets": {"minimal": 1024, "low": 2048, "medium": 4096, "high": 8192},
-        "cacheWarming": "off", "quietStartup": True, "defaultProjectTrust": "never",
-        "compaction": {"enabled": True, "reserveTokens": 6144, "keepRecentTokens": 8192},
-        "retry": {"enabled": True, "maxRetries": 2, "baseDelayMs": 1000, "provider": {"maxRetries": 0}},
-        "packages": [], "extensions": [], "skills": [], "prompts": [],
-    }
+PI_SETTINGS = {
+    "defaultThinkingLevel": "low",
+    "thinkingBudgets": {"minimal": 1024, "low": 2048, "medium": 4096, "high": 8192},
+    "cacheWarming": "off", "quietStartup": True, "defaultProjectTrust": "never",
+    "compaction": {"enabled": True, "reserveTokens": 6144, "keepRecentTokens": 8192},
+    "retry": {"enabled": True, "maxRetries": 2, "baseDelayMs": 1000, "provider": {"maxRetries": 0}},
+    "packages": [], "extensions": [], "skills": [], "prompts": [],
+}
+
+
+def write_pi_agent(directory: Path, profile: Profile) -> None:
+    write_json(directory / "models.json", pi_agent_config(MODEL_ID, profile))
+    write_json(directory / "settings.json", PI_SETTINGS)
+
+
+def write_pi_agents(profile: Profile, workers: int = 4) -> None:
     for index in range(workers):
-        directory = ROOT / "pi-agents" / f"w{index + 1}"
-        directory.mkdir(parents=True, exist_ok=True)
-        write_json(directory / "models.json", pi_agent_config(model_id, context))
-        write_json(directory / "settings.json", settings)
+        write_pi_agent(ROOT / "pi-agents" / f"w{index + 1}", profile)
 
 
 def clean_env() -> dict[str, str]:
@@ -277,11 +325,12 @@ def role_text(role: str) -> str:
             "Do not commit, reformat unrelated code, weaken tests, or expand scope.")
 
 
-def pi_command(role: str, worker: int, session_dir: Path, prompt: str) -> list[str]:
+def pi_command(role: str, profile: Profile, session_dir: Path, prompt: str, mode: tuple[str, ...] = ("--mode", "json")) -> list[str]:
     tools = "read,grep,find,ls" if role == "scout" else "read,bash,edit,write,grep,find,ls"
-    return [str(PI), "--session-dir", str(session_dir), "--mode", "json", "--offline",
+    thinking = "off" if role == "scout" and not profile.scout_thinking else "low"
+    return [str(PI), "--session-dir", str(session_dir), *mode, "--offline",
             "--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--no-approve", "--provider", PROVIDER,
-            "--model", MODEL_ID, "--thinking", "low", "--tools", tools, "--append-system-prompt", role_text(role), prompt]
+            "--model", MODEL_ID, "--thinking", thinking, "--tools", tools, "--append-system-prompt", role_text(role), prompt]
 
 
 def extract_text(message) -> str:
@@ -378,12 +427,12 @@ def stop_process_group(proc: subprocess.Popen) -> None:
         proc.wait()
 
 
-def run_pi(role: str, worker: int, cwd: Path, prompt: str, outdir: Path, timeout_s: int = 480, turn_limit: int = 20) -> dict:
+def run_pi(role: str, worker: int, profile: Profile, cwd: Path, prompt: str, outdir: Path, timeout_s: int = 480, turn_limit: int = 20) -> dict:
     if CANCEL.is_set():
         raise Cancelled
     outdir.mkdir(parents=True, exist_ok=True)
     session_dir = outdir / "session"
-    cmd = pi_command(role, worker, session_dir, prompt)
+    cmd = pi_command(role, profile, session_dir, prompt)
     write_json(outdir / "command.json", {"cmd": cmd, "cwd": str(cwd), "role": role, "worker": worker})
     stdout_path = outdir / "pi.jsonl"
     stderr_path = outdir / "pi.stderr"
@@ -554,7 +603,7 @@ def monitor_system(stop: threading.Event, path: Path, interval: float = 5.0) -> 
             stop.wait(interval)
 
 
-def run_condition(concurrency: int, repetition: int, run_id: str, require_server: bool = True) -> dict:
+def run_condition(concurrency: int, repetition: int, run_id: str, profile: Profile, require_server: bool = True) -> dict:
     prepare_fixture()
     condition_dir = RESULTS / run_id / f"rep{repetition}" / f"c{concurrency}"
     condition_dir.mkdir(parents=True, exist_ok=True)
@@ -596,7 +645,7 @@ def run_condition(concurrency: int, repetition: int, run_id: str, require_server
             if require_server and not server_pid():
                 raise RuntimeError("serving process died; condition is incomplete")
             dispatched = time.monotonic() - first_dispatch
-            result = run_pi(task["role"], index, attempt["cwd"], task["prompt"], attempt["outdir"], timeout_s=480, turn_limit=20)
+            result = run_pi(task["role"], index, profile, attempt["cwd"], task["prompt"], attempt["outdir"], timeout_s=480, turn_limit=20)
             result["dispatch_offset"] = dispatched
             (attempt["outdir"] / "patch.diff").write_text(patch_text(attempt["cwd"]), encoding="utf-8")
             with results_lock:
@@ -627,6 +676,7 @@ def run_condition(concurrency: int, repetition: int, run_id: str, require_server
     accepted = sum(1 for value in evaluations.values() if value.get("accepted"))
     elapsed = end_batch - first_dispatch
     summary = {"run_id": run_id, "repetition": repetition, "concurrency": concurrency, "wall_start": wall_start,
+               "profile": asdict(profile), "pins": PINS,
                "batch_elapsed_seconds": elapsed, "agent_loop_elapsed_seconds": agent_end - first_dispatch,
                "accepted": accepted, "tasks": len(attempts), "verified_tasks_per_hour": accepted / (elapsed / 3600),
                "attempts": results, "evaluations": evaluations}
@@ -638,10 +688,10 @@ def warm_server(timeout: int = 600) -> dict:
     return chat_request([{"role": "user", "content": "Reply with exactly: ready"}], "warmup", timeout=timeout)
 
 
-def restart_with_empty_cache(mtp: str, context: int = DEFAULT_CONTEXT) -> int:
+def restart_with_empty_cache(profile_name: str, context: int | None = None) -> int:
     cmd_stop(argparse.Namespace())
     shutil.rmtree(ROOT / "omlx-state" / "cache", ignore_errors=True)
-    return cmd_start(argparse.Namespace(mtp=mtp, context=context, wait=600))
+    return cmd_start(argparse.Namespace(profile=profile_name, context=context, wait=600))
 
 
 def measurement_preflight() -> dict:
@@ -671,10 +721,11 @@ def measurement_preflight() -> dict:
 
 
 def cmd_benchmark(args) -> int:
-    write_pi_agents(workers=4, context=args.context)
+    profile = resolve_profile(args)
+    write_pi_agents(profile, workers=4)
     register_task_plugin()
     log_offset = server_log_size()
-    status = restart_with_empty_cache(args.mtp, args.context)
+    status = restart_with_empty_cache(args.profile)
     if status:
         return status
     preflight = measurement_preflight()
@@ -688,7 +739,7 @@ def cmd_benchmark(args) -> int:
     if not warm.get("ok"):
         print(json.dumps(warm, indent=2), file=sys.stderr)
         return 2
-    summary = run_condition(args.concurrency, args.repetition, args.run_id)
+    summary = run_condition(args.concurrency, args.repetition, args.run_id, profile)
     save_server_log(RESULTS / args.run_id / f"rep{args.repetition}" / f"c{args.concurrency}", log_offset)
     print(json.dumps({k: summary[k] for k in ("accepted", "tasks", "verified_tasks_per_hour", "batch_elapsed_seconds", "agent_loop_elapsed_seconds")}, indent=2))
     return 0
@@ -712,9 +763,8 @@ def read_jobs(path: Path) -> list[tuple[str, Path, str]]:
 
 def cmd_pool(args) -> int:
     jobs = read_jobs(Path(args.jobs))
-    if not server_pid():
-        raise SystemExit("server is not running; run: lab/bin/lab start --wait 600")
-    write_pi_agents(workers=args.concurrency)
+    _, profile = serving_profile()
+    write_pi_agents(profile, workers=args.concurrency)
     outdir = ROOT / "sessions" / f"pool-{int(time.time())}"
     free = queue.Queue()
     for worker in range(1, args.concurrency + 1):
@@ -724,7 +774,7 @@ def cmd_pool(args) -> int:
         number, (role, cwd, prompt) = numbered
         worker = free.get()
         try:
-            result = run_pi(role, worker, cwd, prompt, outdir / f"job{number}-{role}", timeout_s=args.timeout)
+            result = run_pi(role, worker, profile, cwd, prompt, outdir / f"job{number}-{role}", timeout_s=args.timeout)
         finally:
             free.put(worker)
         done = result["returncode"] == 0 and not result["timed_out"] and not result["turn_exceeded"]
@@ -737,8 +787,19 @@ def cmd_pool(args) -> int:
     return 0 if all(finished) else 1
 
 
+def cmd_lane(args) -> int:
+    _, profile = serving_profile()
+    agent_dir = ROOT / "pi-agents" / f"manual-{args.role}"
+    write_pi_agent(agent_dir, profile)
+    env = clean_env()
+    env["PI_CODING_AGENT_DIR"] = str(agent_dir)
+    cmd = pi_command(args.role, profile, ROOT / "sessions" / f"manual-{args.role}", " ".join(args.prompt), mode=("--mode", "text", "--print"))
+    return subprocess.run(cmd, env=env).returncode
+
+
 def cmd_probe(args) -> int:
-    write_pi_agents(workers=1)
+    _, profile = serving_profile()
+    write_pi_agents(profile, workers=1)
     warm = warm_server()
     if not warm.get("ok"):
         print(json.dumps({"warmup": warm}, indent=2), file=sys.stderr)
@@ -752,10 +813,10 @@ def cmd_probe(args) -> int:
     probe.mkdir(parents=True)
     (probe / "one.txt").write_text("alpha fact\n", encoding="utf-8")
     (probe / "two.txt").write_text("beta fact\n", encoding="utf-8")
-    scout = run_pi("scout", 1, probe, "Read both text files and state the two facts with exact file paths. FINAL ANSWER concise.", outdir / "scout", timeout_s=240)
+    scout = run_pi("scout", 1, profile, probe, "Read both text files and state the two facts with exact file paths. FINAL ANSWER concise.", outdir / "scout", timeout_s=240)
     mechdir = probe / "mech"
     shutil.copytree(probe, mechdir, dirs_exist_ok=True)
-    mechanic = run_pi("mechanic", 1, mechdir, f"Change one.txt so it contains exactly `alpha integrated`. Then run `{TASK_PY} -c \"from pathlib import Path; assert Path('one.txt').read_text() == 'alpha integrated'\"` and report proof.", outdir / "mechanic", timeout_s=300)
+    mechanic = run_pi("mechanic", 1, profile, mechdir, f"Change one.txt so it contains exactly `alpha integrated`. Then run `{TASK_PY} -c \"from pathlib import Path; assert Path('one.txt').read_text() == 'alpha integrated'\"` and report proof.", outdir / "mechanic", timeout_s=300)
     return 0 if scout["final_text"] and mechanic["returncode"] == 0 else 1
 
 
@@ -906,7 +967,7 @@ def longctx_lane(context: str, index: int) -> list[dict]:
 
 def cmd_longctx(args) -> int:
     log_offset = server_log_size()
-    status = restart_with_empty_cache(args.mtp, args.context)
+    status = restart_with_empty_cache(args.profile, args.context)
     if status:
         return status
     warm_server()
@@ -925,7 +986,7 @@ def cmd_longctx(args) -> int:
     results = [r for lane in lanes for r in lane]
     ok = all(r["ok"] for r in results)
     save_server_log(outdir, log_offset)
-    write_json(outdir / "results.json", {"kind": "serving stress probe", "context_ceiling": args.context, "concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "results": results})
+    write_json(outdir / "results.json", {"kind": "serving stress probe", "profile_name": args.profile, "profile": asdict(resolve_profile(args)), "pins": PINS, "context_ceiling": args.context, "concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "results": results})
     print(json.dumps({"concurrency": args.concurrency, "elapsed": elapsed, "ok": ok, "outdir": str(outdir)}, indent=2))
     return 0 if ok else 1
 
@@ -957,17 +1018,17 @@ def option(flag: str, **settings: object) -> tuple[str, dict]:
 
 
 CONCURRENCY = option("--concurrency", type=int, choices=[1, 2, 4], required=True, help="parallel lanes")
-MTP = option("--mtp", choices=["on", "off"], default="off", help="multi-token prediction (default: off)")
+PROFILE = option("--profile", choices=sorted(PROFILES), default="baseline", help="serving and lane settings (default: baseline)")
 
 
-def context_option(default: int) -> tuple[str, dict]:
-    return option("--context", type=int, default=default, help=f"tokens per request (default: {default})")
+def context_option(default: int | None) -> tuple[str, dict]:
+    return option("--context", type=int, default=default, help=f"tokens per request (default: {default or 'from the profile'})")
 
 
 COMMANDS = (
     Command("setup", cmd_setup, "record the host, prepare tasks and write configs", "lab setup"),
     Command("start", cmd_start, "start the shared oMLX server", "lab start --wait 600",
-            (MTP, option("--wait", type=int, default=120, help="seconds to wait for readiness (default: 120)"), context_option(DEFAULT_CONTEXT))),
+            (PROFILE, option("--wait", type=int, default=120, help="seconds to wait for readiness (default: 120)"), context_option(None))),
     Command("status", cmd_status, "show the server process and models", "lab status"),
     Command("stop", cmd_stop, "stop the server", "lab stop"),
     Command("models", cmd_models_probe, "list models from the running server", "lab models"),
@@ -975,12 +1036,15 @@ COMMANDS = (
     Command("prepare-tasks", cmd_prepare_tasks, "write the task manifest and base snapshot", "lab prepare-tasks"),
     Command("probe", cmd_probe, "check scout and mechanic tool calls end to end", "lab probe"),
     Command("benchmark", cmd_benchmark, "run the eight frozen tasks at one concurrency",
-            "lab benchmark --concurrency 2 --repetition 1 --run-id mine",
+            "lab benchmark --concurrency 2 --repetition 1 --run-id mine --profile low",
             (CONCURRENCY, option("--repetition", type=int, choices=[1, 2], required=True, help="task order"),
-             option("--run-id", default="primary", help="results directory name (default: primary)"), context_option(DEFAULT_CONTEXT), MTP)),
+             option("--run-id", required=True, help="results directory name; use a new one per profile"), PROFILE)),
     Command("longctx", cmd_longctx, "long-context serving stress probe", "lab longctx --concurrency 2",
-            (CONCURRENCY, MTP, context_option(49152))),
+            (CONCURRENCY, PROFILE, context_option(49152))),
     Command("analyze", cmd_analyze, "summarize results, one section per run id", "lab analyze"),
+    Command("lane", cmd_lane, "run one scout or mechanic in the current directory with the serving profile",
+            "lab lane scout Where is X configured? Cite files and lines.",
+            (option("role", choices=["scout", "mechanic"]), option("prompt", nargs="+", help="task text"))),
     Command("pool", cmd_pool, "run scout and mechanic jobs; mechanics edit their directory in place", "lab pool jobs.tsv --concurrency 2",
             (option("jobs", help="file of role<TAB>directory<TAB>prompt lines"),
              option("--concurrency", type=int, choices=[1, 2, 4], default=2, help="parallel lanes (default: 2)"),

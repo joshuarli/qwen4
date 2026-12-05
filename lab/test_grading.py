@@ -54,7 +54,7 @@ def test_gutted_tests_and_unrelated_edits_are_rejected(attempt):
     result = grade(cwd, outdir)
     assert not result["accepted"]
     assert not result["checks"]["only_task_files_changed"]
-    assert not result["checks"]["test_added"]
+    assert not result["checks"]["no_assertions_removed"]
 
 
 def test_agent_git_commands_cannot_reach_the_experiment_repository(tmp_path: Path):
@@ -98,3 +98,24 @@ def test_weakening_another_test_file_is_rejected(attempt):
         stream.write(NEW_TEST)
     (cwd / "tests/test_campaign.py").write_text("def test_nothing():\n    pass\n")
     assert not grade(cwd, outdir)["accepted"]
+
+
+def test_a_new_test_that_also_passes_on_the_defect_is_rejected(attempt):
+    cwd, outdir = attempt
+    fix(cwd)
+    with (cwd / TEST_FILE).open("a") as stream:
+        stream.write(NEW_TEST.replace("test_zero_weight_is_rejected", "test_positive_weight_is_kept")
+                     .replace("with pytest.raises(pytest.UsageError):\n        validate_weight(0.0, Path('z.py'))",
+                              "assert validate_weight(2.0, Path('z.py')) == 2.0"))
+    result = grade(cwd, outdir)
+    assert result["new_tests"] == [f"{TEST_FILE}::test_positive_weight_is_kept"]
+    assert (result["checks"]["test_added"], result["checks"]["new_tests_fail_on_defect"]) == (True, False)
+
+
+def test_regression_test_may_live_in_a_new_test_file(attempt):
+    cwd, outdir = attempt
+    fix(cwd)
+    (cwd / "tests/test_weight_zero.py").write_text("from pathlib import Path\n\nimport pytest\n" + NEW_TEST)
+    result = grade(cwd, outdir)
+    assert result["accepted"], result
+    assert result["new_tests"] == ["tests/test_weight_zero.py::test_zero_weight_is_rejected"]
