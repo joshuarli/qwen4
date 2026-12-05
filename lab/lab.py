@@ -65,6 +65,11 @@ PROFILES = {
     "baseline": Profile(),
     "low": Profile(effort="low"),
     "low-scout-nothink": Profile(effort="low", scout_thinking=False),
+    "low-fp16": Profile(effort="low", activation_fp16=True),
+    "low-ple-resident": Profile(effort="low", ple_ssd_offload=False),
+    "low-mtp": Profile(effort="low", mtp=True),
+    "low-chunked-prefill": Profile(effort="low", chunked_prefill=True),
+    "low-decode-priority": Profile(effort="low", concurrent_priority="decode"),
 }
 
 
@@ -1000,6 +1005,82 @@ def longctx_lane(context: str, index: int) -> list[dict]:
     return [first, chat_request(messages, f"lane{index + 1}-followup")]
 
 
+SPEED_SIZES = {"8k": 28_000, "28k": 96_000}
+
+
+def speed_corpus() -> str:
+    return "".join(f"\n\n### {path.relative_to(BASE_FIXTURE)}\n" + path.read_text(encoding="utf-8")
+                   for path in sorted(BASE_FIXTURE.rglob("*.py")))
+
+
+def stream_chat(messages: list[dict], max_tokens: int) -> dict:
+    body = {"model": MODEL_ID, "messages": messages, "max_tokens": max_tokens, "temperature": 1.0, "top_p": 0.95, "top_k": 20,
+            "stream": True, "stream_options": {"include_usage": True}, "chat_template_kwargs": {"enable_thinking": False}}
+    request = urllib.request.Request(BASE_URL + "/chat/completions", data=json.dumps(body).encode(), method="POST",
+                                     headers={"content-type": "application/json"})
+    start = time.monotonic()
+    first = None
+    text, usage = [], {}
+    with urllib.request.urlopen(request, timeout=900) as response:
+        for raw in response:
+            line = raw.decode().strip()
+            if not line.startswith("data: ") or line == "data: [DONE]":
+                continue
+            chunk = json.loads(line[6:])
+            usage = chunk.get("usage") or usage
+            for choice in chunk.get("choices") or ():
+                content = (choice.get("delta") or {}).get("content")
+                if content:
+                    first = first if first is not None else time.monotonic()
+                    text.append(content)
+    end = time.monotonic()
+    if first is None or not usage:
+        raise RuntimeError(f"stream returned no content or usage: {usage}")
+    generated = usage["completion_tokens"]
+    return {"prompt_tokens": usage["prompt_tokens"], "generated_tokens": generated, "ttft_seconds": first - start,
+            "prefill_tok_s": usage["prompt_tokens"] / (first - start),
+            "decode_tok_s": (generated - 1) / (end - first) if end > first else None, "text": "".join(text)}
+
+
+def speed_lane(context: str, request: str) -> list[dict]:
+    messages = [{"role": "user", "content": f"Request {request}. Read this source, then explain in about 300 words how its main parts fit together.\n" + context}]
+    fresh = stream_chat(messages, 320)
+    messages += [{"role": "assistant", "content": fresh.pop("text")},
+                 {"role": "user", "content": "Now propose five concrete improvements to that code, about 200 words."}]
+    followup = stream_chat(messages, 256)
+    followup.pop("text")
+    size = request.split("/")[0]
+    return [dict(fresh, request=f"{size}-fresh"), dict(followup, request=f"{size}-cached-followup")]
+
+
+def cmd_speed(args) -> int:
+    log_offset = server_log_size()
+    status = restart_with_empty_cache(args.profile)
+    if status:
+        return status
+    warm_server()
+    corpus = speed_corpus()
+    outdir = RESULTS / f"speed-{args.profile}-{int(time.time())}"
+    outdir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for lanes in (1, 2):
+        for size, chars in SPEED_SIZES.items():
+            contexts = [corpus[i * chars:(i + 1) * chars] for i in range(lanes)]
+            requests = [f"{size}/{lanes}-lanes/{i + 1}" for i in range(lanes)]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=lanes) as pool:
+                for lane, results in enumerate(pool.map(speed_lane, contexts, requests)):
+                    rows += [dict(result, lanes=lanes, lane=lane + 1) for result in results]
+    save_server_log(outdir, log_offset)
+    write_json(outdir / "results.json", {"kind": "serving speed probe", "profile_name": args.profile,
+                                         "profile": asdict(PROFILES[args.profile]), "pins": PINS, "rows": rows})
+    print(f"profile {args.profile}  ->  {outdir.relative_to(ROOT)}")
+    print("lanes request              prompt  ttft_s  prefill_tok/s  decode_tok/s")
+    for row in rows:
+        print(f"{row['lanes']:>5} {row['request']:<20} {row['prompt_tokens']:>6} {row['ttft_seconds']:>7.2f} "
+              f"{row['prefill_tok_s']:>14.0f} {row['decode_tok_s'] or 0:>13.1f}")
+    return 0
+
+
 def cmd_longctx(args) -> int:
     log_offset = server_log_size()
     status = restart_with_empty_cache(args.profile, args.context)
@@ -1074,6 +1155,8 @@ COMMANDS = (
             "lab benchmark --concurrency 2 --repetition 1 --run-id mine --profile low",
             (CONCURRENCY, option("--repetition", type=int, choices=[1, 2], required=True, help="task order"),
              option("--run-id", required=True, help="results directory name; use a new one per profile"), PROFILE)),
+    Command("speed", cmd_speed, "restart with an empty cache and measure prefill, cached follow-up and decode speed at one and two lanes",
+            "lab speed --profile low", (PROFILE,)),
     Command("longctx", cmd_longctx, "long-context serving stress probe", "lab longctx --concurrency 2",
             (CONCURRENCY, PROFILE, context_option(49152))),
     Command("regrade", cmd_regrade, "regrade a run's recorded patches with the current grader and rewrite its results",
