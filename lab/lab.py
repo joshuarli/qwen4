@@ -333,7 +333,9 @@ def clean_env() -> dict[str, str]:
 def role_text(role: str) -> str:
     if role == "scout":
         return ("You are a scout: read-only inventory and evidence gathering. Never edit, write, run shell commands, or commit. "
-                "Inspect the repository and return a precise answer grounded in exact file paths and symbols. Keep scope fixed.")
+                "Inspect the repository and return a precise answer grounded in exact file paths and symbols. Keep scope fixed. "
+                "Answer in 200-350 words. Cite 3-6 path:line references, such as src/pkg/module.py:42, at the lines that carry the answer. "
+                "State each point once; do not end with a summary that repeats the answer.")
     return ("You are a mechanic: apply only the specified change in the current repository, run the named focused check, and report exact proof. "
             "Do not commit, reformat unrelated code, weaken tests, or expand scope.")
 
@@ -535,10 +537,10 @@ def tasks_manifest() -> list[dict]:
     common = ("This is a frozen snapshot of the pytest-parallel repository. Do not commit. Use exact repository evidence. "
               f"For Python checks use `{check} ...` from the repository root.")
     return [
-      {"id":"s1-entry-scheduling","role":"scout","prompt":common+" Trace how `pytest -j 2` goes from CLI option registration through planning to worker assignment. Name exact files, symbols, and the most relevant regression tests. End with a concise FINAL ANSWER section.", "required":["src/pytest_parallel/plugin.py","pytest_addoption","pytest_runtestloop","src/pytest_parallel/coordinator.py","Coordinator","assign_units","tests/test_campaign.py"]},
-      {"id":"s2-lpt-groups","role":"scout","prompt":common+" Locate the implementation and tests for count-balanced LPT scheduling and transitive file-group merging. Explain ordering and tie-breaking precisely, with exact files/symbols. End with a concise FINAL ANSWER section.", "required":["src/pytest_parallel/scheduling.py","merge_units","assign_units","weight","ordinal","tests/test_partition.py"]},
-      {"id":"s3-network","role":"scout","prompt":common+" Explain how network isolation is restricted to parallel workers, how loopback and local exceptions work, and which tests prove it. Use exact files/symbols. End with a concise FINAL ANSWER section.", "required":["src/pytest_parallel/network.py","network_blocked","enable_network","loopback","tests/test_integration.py"]},
-      {"id":"s4-worker-reconcile","role":"scout","prompt":common+" Identify how malformed or truncated worker JSONL and premature worker exits are reconciled so they cannot produce false-green test runs. Cite exact implementation and regression tests. End with a concise FINAL ANSWER section.", "required":["src/pytest_parallel/coordinator.py","_reconcile_worker","protocol_errors","tests/test_p0_correctness.py"]},
+      {"id":"s1-entry-scheduling","role":"scout","prompt":common+" Trace how `pytest -j 2` goes from CLI option registration through planning to worker assignment. Name exact files, symbols, and the most relevant regression tests.", "required":["src/pytest_parallel/plugin.py","pytest_addoption","pytest_runtestloop","src/pytest_parallel/coordinator.py","Coordinator","assign_units","tests/test_campaign.py"]},
+      {"id":"s2-lpt-groups","role":"scout","prompt":common+" Locate the implementation and tests for count-balanced LPT scheduling and transitive file-group merging. Explain ordering and tie-breaking precisely, with exact files/symbols.", "required":["src/pytest_parallel/scheduling.py","merge_units","assign_units","weight","ordinal","tests/test_partition.py"]},
+      {"id":"s3-network","role":"scout","prompt":common+" Explain how network isolation is restricted to parallel workers, how loopback and local exceptions work, and which tests prove it. Use exact files/symbols.", "required":["src/pytest_parallel/network.py","network_blocked","enable_network","loopback","tests/test_integration.py"]},
+      {"id":"s4-worker-reconcile","role":"scout","prompt":common+" Identify how malformed or truncated worker JSONL and premature worker exits are reconciled so they cannot produce false-green test runs. Cite exact implementation and regression tests.", "required":["src/pytest_parallel/coordinator.py","_reconcile_worker","protocol_errors","tests/test_p0_correctness.py"]},
       {"id":"m1-weight-zero","role":"mechanic","defect":True,"prompt":common+" Fix this input-validation defect and add a regression test in the appropriate existing test file: `pytest_parallel_file_weight` returning zero must be rejected with `pytest.UsageError`, just like negative, NaN, and infinite values. Currently zero is incorrectly accepted. Run a focused test and report proof."},
       {"id":"m2-lpt-order","role":"mechanic","defect":True,"prompt":common+" Fix deterministic scheduling and add a regression test in the appropriate existing test file: count-balanced assignment must use LPT, sorting unpinned units by descending weight with collection ordinal as the tie-breaker, then restore ordinal order inside each worker. Currently ascending weight is used. Run a focused test and report proof."},
       {"id":"m3-group-merge","role":"mechanic","defect":True,"prompt":common+" Fix duplicate/group handling and add a regression test in the appropriate existing test file: files sharing a group name must merge into one transitive scheduling unit, including a chain a+b and b+c. Currently group merging is broken. Run a focused test and report proof."},
@@ -616,7 +618,8 @@ def monitor_system(stop: threading.Event, path: Path, interval: float = 5.0) -> 
             stop.wait(interval)
 
 
-def run_condition(concurrency: int, repetition: int, run_id: str, profile: Profile, require_server: bool = True) -> dict:
+def run_condition(concurrency: int, repetition: int, run_id: str, profile: Profile, require_server: bool = True,
+                  role: str | None = None) -> dict:
     prepare_fixture()
     condition_dir = RESULTS / run_id / f"rep{repetition}" / f"c{concurrency}"
     condition_dir.mkdir(parents=True, exist_ok=True)
@@ -625,6 +628,8 @@ def run_condition(concurrency: int, repetition: int, run_id: str, profile: Profi
     order = [task for pair in zip(scouts, mechanics) for task in pair]
     if repetition == 2:
         order.reverse()
+    if role:
+        order = [task for task in order if task["role"] == role]
     attempts = []
     for task in order:
         key = task["id"]
@@ -738,7 +743,7 @@ def cmd_benchmark(args) -> int:
     write_pi_agents(profile, workers=4)
     register_task_plugin()
     log_offset = server_log_size()
-    status = restart_with_empty_cache(args.profile)
+    status = restart_with_empty_cache(args.profile, args.context)
     if status:
         return status
     preflight = measurement_preflight()
@@ -752,7 +757,7 @@ def cmd_benchmark(args) -> int:
     if not warm.get("ok"):
         print(json.dumps(warm, indent=2), file=sys.stderr)
         return 2
-    summary = run_condition(args.concurrency, args.repetition, args.run_id, profile)
+    summary = run_condition(args.concurrency, args.repetition, args.run_id, profile, role=args.role)
     save_server_log(RESULTS / args.run_id / f"rep{args.repetition}" / f"c{args.concurrency}", log_offset)
     print(json.dumps({k: summary[k] for k in ("accepted", "tasks", "verified_tasks_per_hour", "batch_elapsed_seconds", "agent_loop_elapsed_seconds")}, indent=2))
     return 0
@@ -1156,7 +1161,8 @@ COMMANDS = (
     Command("benchmark", cmd_benchmark, "run the eight frozen tasks at one concurrency",
             "lab benchmark --concurrency 2 --repetition 1 --run-id mine --profile low",
             (CONCURRENCY, option("--repetition", type=int, choices=[1, 2], required=True, help="task order"),
-             option("--run-id", required=True, help="results directory name; use a new one per profile"), PROFILE)),
+             option("--run-id", required=True, help="results directory name; use a new one per profile"), PROFILE,
+             context_option(None), option("--role", choices=["scout", "mechanic"], help="run only this role's four tasks (default: all eight)"))),
     Command("speed", cmd_speed, "restart with an empty cache and measure prefill, cached follow-up and decode speed at one and two lanes",
             "lab speed --profile low", (PROFILE,)),
     Command("longctx", cmd_longctx, "long-context serving stress probe", "lab longctx --concurrency 2",

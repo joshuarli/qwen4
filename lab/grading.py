@@ -12,6 +12,8 @@ TEST_FILE = "tests/test_partition.py"
 # Staged trees sit under lab/; without -c and --rootdir pytest adopts lab/pytest.ini and prefixes node ids with the stage path.
 PYTEST_FLAGS = ("-c", "pyproject.toml", "--rootdir", ".", "-p", "no:parallel", "-p", "no:cacheprovider")
 PASSED, TESTS_FAILED = 0, 1
+SCOUT_WORDS = (200, 350)
+SCOUT_LINE_CITATIONS = (3, 6)
 CITATION = re.compile(r"((?:src|tests)/[\w./-]*?\.py)(?::(\d+))?")
 
 
@@ -32,8 +34,12 @@ class Grader:
             if not (self.pristine / path).is_file()
             or (line and int(line) > len((self.pristine / path).read_text(encoding="utf-8").splitlines()))
         })
+        words = len(answer.split())
+        line_citations = len({(path, line) for path, line in citations if line})
         return {"accepted": not missing and bool(citations) and not invalid,
-                "missing": missing, "invalid_citations": invalid, "kind": "scout-static"}
+                "missing": missing, "invalid_citations": invalid, "kind": "scout-static",
+                "words": words, "line_citations": line_citations,
+                "contract_met": SCOUT_WORDS[0] <= words <= SCOUT_WORDS[1] and SCOUT_LINE_CITATIONS[0] <= line_citations <= SCOUT_LINE_CITATIONS[1]}
 
     def mechanic(self, task_id: str, cwd: Path, defective: Path, outdir: Path) -> dict:
         outdir.mkdir(parents=True, exist_ok=True)
