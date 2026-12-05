@@ -44,6 +44,8 @@ WORKSPACES = WORK / "workspaces"
 CORPUS = WORK / "src" / "omlx" / "omlx"
 LONGCTX_CHARS = 104_000
 MIN_BATTERY_PERCENT = 20
+SSD_CACHE_GB = 12
+MIN_FREE_GB_BEYOND_CACHE = 16
 PINS = json.loads((ROOT / "config" / "pins.json").read_text(encoding="utf-8"))
 PI = Path.home() / ".local" / "share" / "pi-runtime" / "releases" / PINS["pi_runtime_release"] / "bin" / "pi"
 OMLX_SOURCE = WORK / "src" / "omlx"
@@ -178,7 +180,7 @@ def configure_omlx(profile: Profile) -> None:
         "memory": {"prefill_memory_guard": True, "memory_guard_tier": "custom", "memory_guard_custom_ceiling_gb": 48.0},
         "scheduler": {"max_concurrent_requests": 4, "concurrent_priority": profile.concurrent_priority,
                       "chunked_prefill": profile.chunked_prefill},
-        "cache": {"enabled": True, "ssd_cache_dir": str(state / "cache"), "ssd_cache_max_size": "12GB", "hot_cache_max_size": "2GB", "initial_cache_blocks": 256},
+        "cache": {"enabled": True, "ssd_cache_dir": str(state / "cache"), "ssd_cache_max_size": f"{SSD_CACHE_GB}GB", "hot_cache_max_size": "2GB", "initial_cache_blocks": 256},
         "huggingface": {"hf_cache_enabled": False},
         "usage": {"usage_history": True},
     })
@@ -227,7 +229,7 @@ def cmd_start(args) -> int:
     env["HF_HUB_OFFLINE"] = "1"
     cmd = [str(OMLX), "serve", "--model-dir", str(ROOT / "models"), "--host", "127.0.0.1", "--port", str(PORT),
            "--max-concurrent-requests", "4", "--memory-guard-gb", "48", "--paged-ssd-cache-dir", str(ROOT / "omlx-state" / "cache"),
-           "--paged-ssd-cache-max-size", "12GB", "--hot-cache-max-size", "2GB", "--initial-cache-blocks", "256",
+           "--paged-ssd-cache-max-size", f"{SSD_CACHE_GB}GB", "--hot-cache-max-size", "2GB", "--initial-cache-blocks", "256",
            "--log-level", "info", "--headless", "--no-hf-cache"]
     proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     (RUN / "server.pid").write_text(str(proc.pid) + "\n")
@@ -725,7 +727,7 @@ def measurement_preflight() -> dict:
     result["loadavg"] = os.getloadavg()
     free_gb = shutil.disk_usage(REPO).free / (1024 ** 3)
     result["free_gb"] = free_gb
-    result["checks"]["disk_gt_30gb"] = free_gb > 30
+    result["checks"]["disk_covers_cache"] = free_gb > SSD_CACHE_GB + MIN_FREE_GB_BEYOND_CACHE
     result["checks"]["server_running"] = server_pid() is not None
     result["ok"] = all(result["checks"].values())
     return result
@@ -932,8 +934,8 @@ def cmd_analyze(args) -> int:
     for path in sorted(RESULTS.glob("*/rep*/c*/results.json")):
         summary = read_json(path)
         summaries.append(summary)
-        intervals = [i for a in summary["attempts"].values()
-                     for i in inference_intervals(Path(a["outdir"]) / "pi.jsonl", a["pi"]["dispatch_offset"])]
+        intervals = [i for task_id, a in summary["attempts"].items()
+                     for i in inference_intervals(path.parent / "attempts" / task_id / "pi.jsonl", a["pi"]["dispatch_offset"])]
         summary["inference_overlap_seconds"] = overlap_seconds(intervals)
         summary["memory"] = memory_summary(path.parent / "monitor.jsonl")
         summary["serving"] = request_rates(path.parent / "server.log", summary["wall_start"], summary["agent_loop_elapsed_seconds"])
