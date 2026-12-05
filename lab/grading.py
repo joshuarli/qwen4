@@ -48,8 +48,10 @@ class Grader:
         relevant = sorted({TEST_FILE, *test_files})
         agent_tests = {path: cwd / path for path in relevant}
         original_tests = {path: self.pristine / path for path in relevant if (self.pristine / path).is_file()}
-        new_tests = sorted(set(self._collect(cwd / "src", agent_tests, outdir / "collect-agent"))
-                           - set(self._collect(cwd / "src", original_tests, outdir / "collect-original")))
+        original_ids = self._collect(cwd / "src", original_tests, outdir / "collect-original")
+        if original_ids is None:
+            raise RuntimeError(f"original tests do not collect; see {outdir / 'collect-original'}")
+        new_tests = sorted(set(self._collect(cwd / "src", agent_tests, outdir / "collect-agent") or ()) - set(original_ids))
         checks["test_added"] = bool(new_tests)
         checks["pristine_tests_pass"] = self._pytest(cwd / "src", original_tests, outdir / "pristine-tests") == PASSED
         checks["agent_tests_pass"] = self._pytest(cwd / "src", agent_tests, outdir / "agent-tests") == PASSED
@@ -67,12 +69,13 @@ class Grader:
             shutil.copyfile(content, stage / "tree" / path)
         return stage / "tree"
 
-    def _collect(self, source: Path, test_files: dict[str, Path], stage: Path) -> list[str]:
+    def _collect(self, source: Path, test_files: dict[str, Path], stage: Path) -> list[str] | None:
         tree = self._stage(source, test_files, stage)
-        self._run(["-m", "pytest", *PYTEST_FLAGS, "--collect-only", "-q", *test_files], tree, stage / "collect.log")
+        if not self._run(["-m", "pytest", *PYTEST_FLAGS, "--collect-only", "-q", *test_files], tree, stage / "collect.log"):
+            return None
         return [line for line in (stage / "collect.log").read_text(encoding="utf-8").splitlines() if "::" in line]
 
-    def _pytest(self, source: Path, test_files: dict[str, Path], stage: Path, selected: list[str] | None = None) -> int:
+    def _pytest(self, source: Path, test_files: dict[str, Path], stage: Path, selected: list[str] | None = None) -> int | None:
         tree = self._stage(source, test_files, stage)
         return self._returncode(["-m", "pytest", *PYTEST_FLAGS, "-q", *(selected or test_files)], tree, stage / "pytest.log")
 

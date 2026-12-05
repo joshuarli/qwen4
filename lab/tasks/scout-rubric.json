@@ -1,0 +1,53 @@
+{
+  "what": "Facts a correct scout answer must state, and tempting wrong claims it must not make, checked by a reader against pytest-parallel e978e89. Line numbers refer to that snapshot. A claim may be worded freely; an answer fails if it omits a 'must' claim, states a 'wrong' claim, or contradicts the source.",
+  "tasks": {
+    "s1-entry-scheduling": {
+      "must": [
+        "-j/--jobs is registered in pytest_addoption (src/pytest_parallel/plugin.py:87) with dest parallel_jobs and default 'auto'.",
+        "pytest_runtestloop (plugin.py:132, tryfirst) returns None, handing control to pytest's serial loop, inside a worker (_PYTEST_PARALLEL_WORKER set), with --serial, or when the parsed job count is at most 0.",
+        "Otherwise it constructs Coordinator (src/pytest_parallel/coordinator.py:166) and returns coordinator.run(session).",
+        "The coordinator plans by merging files into units with merge_units and assigning them with assign_units (coordinator.py:223, 257; scheduling.py:74, 125) before starting worker processes."
+      ],
+      "wrong": [
+        "Tests are handed out dynamically or by work stealing at run time; assignment is a static plan made before workers start.",
+        "pytest-parallel can share a run with pytest-xdist -n (it raises UsageError, plugin.py:155)."
+      ]
+    },
+    "s2-lpt-groups": {
+      "must": [
+        "With balance 'count' (the default), unpinned units are sorted by (-weight, ordinal): descending weight, ties by collection ordinal (scheduling.py:141).",
+        "Each unit goes to the worker with the smallest (load, worker index), so equal loads go to the lower worker index.",
+        "Pinned units are placed first, in ordinal order, and count toward their worker's load.",
+        "After assignment each worker's units are re-sorted by ordinal.",
+        "merge_units uses union-find: files sharing a group name are unioned with the first file that named it, so merging is transitive (a+b, b+c form one unit); the lower root index wins.",
+        "A merged unit's weight is the sum of its files' weights, its ordinal is its first member's ordinal, and its groups are the sorted union."
+      ],
+      "wrong": [
+        "Ties are broken by file name or path.",
+        "Round-robin is the default balance."
+      ]
+    },
+    "s3-network": {
+      "must": [
+        "Isolation is applied in the pytest_runtest_protocol hookwrapper (plugin.py:197) only when _PYTEST_PARALLEL_WORKER == '1' and the test lacks the enable_network marker; serial runs and the coordinator are not restricted.",
+        "network_blocked (src/pytest_parallel/network.py:36) temporarily replaces socket.socket methods and resolver functions and restores them afterwards.",
+        "AF_UNIX sockets, loopback addresses and the machine's own hostname are allowed; resolvers also allow unspecified addresses; anything else raises PermissionError."
+      ],
+      "wrong": [
+        "Isolation uses an operating-system sandbox, firewall or network namespace.",
+        "Network is blocked in serial runs too."
+      ]
+    },
+    "s4-worker-reconcile": {
+      "must": [
+        "Malformed worker JSONL (truncated event at EOF, invalid UTF-8, empty line, undecodable JSON, invalid events) is recorded in WorkerState.protocol_errors (coordinator.py:749-860).",
+        "_reconcile_worker (coordinator.py:1130) turns protocol errors, termination during a test, a session that never finished, unreported assigned tests, and an exit status that does not match the expected one (1 if any test failed, else 0) into failure reasons.",
+        "Any failure reason produces a synthesized failed TestReport, for the running test if there was one, otherwise for the first unreported or last test, and increments the failure count so the session cannot be green."
+      ],
+      "wrong": [
+        "Crashed or unreported tests are retried or rerun.",
+        "A worker exit code is ignored when the JSONL stream looks complete."
+      ]
+    }
+  }
+}

@@ -119,3 +119,12 @@ def test_regression_test_may_live_in_a_new_test_file(attempt):
     result = grade(cwd, outdir)
     assert result["accepted"], result
     assert result["new_tests"] == ["tests/test_weight_zero.py::test_zero_weight_is_rejected"]
+
+
+def test_an_uncollectable_test_file_adds_no_tests(attempt):
+    cwd, outdir = attempt
+    fix(cwd)
+    with (cwd / TEST_FILE).open("a") as stream:
+        stream.write(NEW_TEST + "\ndef broken(:\n")
+    result = grade(cwd, outdir)
+    assert (result["accepted"], result["new_tests"]) == (False, [])

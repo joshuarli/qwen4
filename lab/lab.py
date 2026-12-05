@@ -145,12 +145,18 @@ def resolve_profile(args) -> Profile:
 def serving_profile() -> tuple[str, Profile]:
     if not server_pid():
         raise UsageError("server is not running; run: lab/bin/lab start --wait 600")
-    record = read_json(RUN / "server-command.json")
-    return record["profile_name"], Profile(**record["profile"])
+    try:
+        record = read_json(RUN / "server-command.json")
+        return record["profile_name"], Profile(**record["profile"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise UsageError(f"the running server has no readable profile ({exc}); restart it: lab/bin/lab stop && lab/bin/lab start") from exc
 
 
 def verify_stack() -> None:
-    reported = subprocess.run([str(PI), "--version"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.strip()
+    try:
+        reported = subprocess.run([str(PI), "--version"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.strip()
+    except OSError as exc:
+        raise UsageError(f"cannot run pinned Pi {PI}: {exc}") from exc
     if reported != PINS["pi_version"]:
         raise UsageError(f"{PI} reports {reported!r}; config/pins.json pins Pi {PINS['pi_version']}")
     revision = subprocess.run(["git", "-C", str(OMLX_SOURCE), "rev-parse", "HEAD"], text=True, stdout=subprocess.PIPE).stdout.strip()
@@ -794,7 +800,10 @@ def cmd_lane(args) -> int:
     env = clean_env()
     env["PI_CODING_AGENT_DIR"] = str(agent_dir)
     cmd = pi_command(args.role, profile, ROOT / "sessions" / f"manual-{args.role}", " ".join(args.prompt), mode=("--mode", "text", "--print"))
-    return subprocess.run(cmd, env=env).returncode
+    status = subprocess.run(cmd, env=env).returncode
+    if status < 0:
+        die_by(-status)
+    return status
 
 
 def cmd_probe(args) -> int:
@@ -1044,7 +1053,7 @@ COMMANDS = (
     Command("analyze", cmd_analyze, "summarize results, one section per run id", "lab analyze"),
     Command("lane", cmd_lane, "run one scout or mechanic in the current directory with the serving profile",
             "lab lane scout Where is X configured? Cite files and lines.",
-            (option("role", choices=["scout", "mechanic"]), option("prompt", nargs="+", help="task text"))),
+            (option("role", choices=["scout", "mechanic"], help="scout reads only; mechanic edits the directory"), option("prompt", nargs="+", help="task text"))),
     Command("pool", cmd_pool, "run scout and mechanic jobs; mechanics edit their directory in place", "lab pool jobs.tsv --concurrency 2",
             (option("jobs", help="file of role<TAB>directory<TAB>prompt lines"),
              option("--concurrency", type=int, choices=[1, 2, 4], default=2, help="parallel lanes (default: 2)"),
