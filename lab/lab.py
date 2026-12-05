@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Literal
 
 from grading import Grader, git, patch_text, snapshot
-from telemetry import battery_percent, inference_intervals, memory_summary, overlap_seconds
+from telemetry import battery_percent, inference_intervals, memory_summary, overlap_seconds, request_rates
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
@@ -868,6 +868,7 @@ def summarize_conditions(summaries: list[dict], rows: list[dict]) -> dict:
             "agent_loop_seconds": [x["agent_loop_elapsed_seconds"] for x in items],
             "inference_overlap_seconds": [x["inference_overlap_seconds"] for x in items],
             "memory": [x["memory"] for x in items],
+            "serving": [x["serving"] for x in items],
             "timeouts": sum(1 for row in condition_rows if row["timed_out"]),
             "turn_exceeded": sum(1 for row in condition_rows if row["turn_exceeded"]),
             "retries": sum(int(row["retries"] or 0) for row in condition_rows),
@@ -930,6 +931,7 @@ def cmd_analyze(args) -> int:
                      for i in inference_intervals(Path(a["outdir"]) / "pi.jsonl", a["pi"]["dispatch_offset"])]
         summary["inference_overlap_seconds"] = overlap_seconds(intervals)
         summary["memory"] = memory_summary(path.parent / "monitor.jsonl")
+        summary["serving"] = request_rates(path.parent / "server.log", summary["wall_start"], summary["agent_loop_elapsed_seconds"])
         for task_id, attempt in sorted(summary["attempts"].items()):
             pi = attempt["pi"]
             evaluation = summary["evaluations"].get(task_id, {})

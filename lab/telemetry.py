@@ -2,9 +2,14 @@ from __future__ import annotations
 
 import json
 import re
+import statistics
+from datetime import datetime
 from pathlib import Path
 
 UNITS = {"K": 1 / 1024, "M": 1.0, "G": 1024.0}
+COMPLETION = re.compile(r"^(\S+ \S+) - omlx\.server - INFO - Chat completion: .*?, (\d+) tokens in ([\d.]+)s .*?"
+                        r"prompt: (\d+),.*?stream_model_ttft=([\d.]+)s")
+MIN_DECODE_TOKENS = 32
 
 
 def battery_percent(pmset_batt: str) -> int | None:
@@ -52,3 +57,23 @@ def overlap_seconds(intervals: list[tuple[float, float]]) -> dict[int, float]:
             seconds[active] = round(seconds.get(active, 0.0) + moment - previous, 3)
         active, previous = active + delta, moment
     return seconds
+
+
+def request_rates(server_log: Path, since: float, wall_seconds: float) -> dict:
+    """Streamed chat completions logged at or after `since` (epoch seconds). Decode excludes time to first token and
+    requests shorter than MIN_DECODE_TOKENS; aggregate is all generated tokens over `wall_seconds`."""
+    requests = []
+    for line in server_log.read_text(encoding="utf-8", errors="replace").splitlines():
+        match = COMPLETION.match(line)
+        if match and datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S,%f").timestamp() >= since:
+            tokens, total, prompt, ttft = int(match.group(2)), float(match.group(3)), int(match.group(4)), float(match.group(5))
+            requests.append((tokens, total, prompt, ttft))
+    decode = sorted(t / (total - ttft) for t, total, _, ttft in requests if t >= MIN_DECODE_TOKENS and total > ttft)
+    ttfts = sorted(r[3] for r in requests)
+    generated = sum(r[0] for r in requests)
+    return {"requests": len(requests), "generated_tokens": generated, "prompt_tokens": sum(r[2] for r in requests),
+            "aggregate_generated_tok_s": generated / wall_seconds if wall_seconds else None,
+            "median_request_decode_tok_s": statistics.median(decode) if decode else None,
+            "p10_request_decode_tok_s": decode[len(decode) // 10] if decode else None,
+            "median_ttft_seconds": statistics.median(ttfts) if ttfts else None,
+            "p90_ttft_seconds": ttfts[min(len(ttfts) - 1, len(ttfts) * 9 // 10)] if ttfts else None}
