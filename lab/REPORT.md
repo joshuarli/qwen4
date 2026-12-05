@@ -7,10 +7,35 @@ Measured 2026-12-03 and 2026-12-04. 48 scored attempts in the primary comparison
 1. **Was Qwen4 useful on these easy tasks? Yes, with limits.** Serial acceptance was 15/16 and two-lane acceptance 16/16. The tasks are easy: one small repository, and every mechanic task is a planted one-line defect that existing tests already catch. Scouts are slow: the median is over three minutes.
 2. **Were two lanes worthwhile? Yes, for background work.** Verified throughput was 1.44× serial (31.9 against 22.2 tasks/hour) and clears the 1.25× target. Each mechanic takes about twice as long (median 196 s against 88 s). The gain does not extend to large fresh contexts: with 22–27K of new input per request, two lanes were 8% slower than one ([long-context probe](#long-context-stress-probe)).
 3. **Were four lanes worthwhile? No.** Throughput was 1.10× serial and 0.77× two lanes, three attempts timed out, and acceptance fell to 12/16.
-4. **Recommended settings:** `mlx-community/Qwen4-35B-A3B-oQ4e-mtp`, thinking `low` (2048-token budget), MTP **off**, **two lanes**, **32K context per lane**, 8K output limit. Run one lane when you are waiting on a single mechanic.
+4. **Recommended settings (superseded, see [Follow-up](#follow-up-pinned-stack-effort-and-serving-settings)):** `mlx-community/Qwen4-35B-A3B-oQ4e-mtp`, thinking `low` (2048-token budget; Pi sent no effort, so the model actually ran at **high** effort), MTP **off**, **two lanes**, **32K context per lane**, 8K output limit. Run one lane when you are waiting on a single mechanic.
 5. **Limiting factor:** the one GPU. Median decode speed per request was about 53 tok/s with one lane, 30 with two and 14 with four. Memory was not the limit. On this setup power is a second limit: the 30 W adapter cannot sustain the load.
 
 **No configuration met the two-minute median scout target.** Treat scouts as background work at any concurrency.
+
+## Follow-up: pinned stack, effort and serving settings
+
+Measured 2026-12-04 on a new stack: oMLX `main` at `020e17c` with [jundot/omlx#5981](https://github.com/jundot/omlx/pull/5981) merged (`laputa-systems/omlx` @ `77f71f3`) and Pi 1.8.0 (`config/pins.json`). Power was a 61 W adapter. It held the battery level at first, then drained it about 1% every 9 minutes under load (80% to 76% in 37 minutes) while reporting "not charging". From 17:31 the laptop was charging in High Power mode. Every result in this section is a single run.
+
+**Effort.** The primary sweep's "low" lanes ran at **high** effort. Pi's `qwen-chat-template` format sends only `enable_thinking`, and Qwen4's template renders that as "Reasoning effort is set to high." The `low` profile sends `reasoning_effort: "low"`, which renders as "…set to low." ([evidence](evidence/effort-render.json)). At two lanes, before the switch to High Power, both profiles accepted 8/8. `low` took 855 s against 1026 s and produced 33.7 against 28.1 accepted tasks/hour. It generated 22K against 29K output tokens, with the same per-request decode speed (27 tok/s median). Scout answers ran 530–710 words at low effort and 780–900 at high. **Use `low`.** The runs are in `results-superseded/s2-before-high-power/`, regraded with the corrected grader.
+
+**Grader defect, now fixed.** The new mechanic check runs only the newly added tests against the defective code. It first ran pytest inside `lab/`, so pytest adopted `lab/pytest.ini`, and the IDs it gave the new tests no longer resolved. As a result, every mechanic in the first follow-up runs was rejected. The fix pins the staged tree's own config and rootdir. `lab regrade RUN_ID` regrades recorded patches.
+
+**Serving settings.** `lab speed` restarts with an empty cache. It sends about 8K and 28K tokens of the frozen task source, each followed by a cached follow-up. It runs at one lane and then at two lanes at once, with thinking off, in about 6 minutes per profile. Each profile changes one setting from `low`; `low` was run first and last.
+
+| Profile | Prefill, 28K fresh (tok/s) | First token, 28K fresh (s) | Decode, 1 lane (tok/s) | Two lanes, worst first token at 28K (s) |
+| --- | --- | --- | --- | --- |
+| `low` (second run) | 483 | 48 | 47–50 | 127 |
+| `low-fp16` | **620** | **37** | 50–51 | **104** |
+| `low-ple-resident` | 492 | 47 | 48–50 | 121 |
+| `low-chunked-prefill` | 483 | 48 | 47–48 | 114, but the other lane waited 92 instead of 48 |
+| `low-decode-priority` | 484 | 48 | 46–48 | 126 |
+| `low-mtp` | 457 | 50 | 36–51 | 131 |
+
+- **Prefill is the two-lane bottleneck.** While one lane prefills a fresh prompt, the other decodes at 10–13 tok/s. Cached follow-ups return their first token in about 1.5 s.
+- **Only FP16 activations helped.** The server log confirms the recast (`activation dtype: bfloat16 -> float16 (2071 tensors)`). The other settings fall within the run-to-run spread. The first `low` run decoded the 28K requests at only 24–26 tok/s; the second, like every other profile, reached about 47.
+- **FP16 quality is unresolved.** One two-lane agent run with `low-fp16` accepted 6/8. All four mechanics passed, faster than under `low` (108–138 s against 127–245 s). Two scouts failed. s1 omitted a required test file and gave line numbers off by 9–14. s2 reached the 20-turn limit. One run cannot separate noise from damage. A matched `low` and `low-fp16` pair was stopped when the GPU was taken by other work (decode fell to 8–18 tok/s), and its partial results were deleted.
+
+Open steps are in [TODO.md](../TODO.md).
 
 ## Primary comparison
 

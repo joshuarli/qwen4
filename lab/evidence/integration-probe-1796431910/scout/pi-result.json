@@ -1,0 +1,29 @@
+{
+  "assistant_turns": 3,
+  "compactions": 0,
+  "elapsed": 11.360238083005243,
+  "events": 63,
+  "final_text": "- `/Users/josh/d/qwen4/.work/tmp/pi-probe/one.txt` contains: **alpha fact**\n- `/Users/josh/d/qwen4/.work/tmp/pi-probe/two.txt` contains: **beta fact**",
+  "finish_reasons": [
+    "toolUse",
+    "toolUse",
+    "stop"
+  ],
+  "first_generated_elapsed": 6.049,
+  "first_tool_elapsed": 7.072,
+  "malformed_events": 0,
+  "retries": 0,
+  "returncode": 0,
+  "timed_out": false,
+  "tool_seconds": 0.008,
+  "turn_exceeded": false,
+  "turn_starts": 3,
+  "usage": {
+    "cacheRead": 3215,
+    "cacheWrite": 0,
+    "input": 1753,
+    "output": 177,
+    "reasoning": 11
+  },
+  "usage_responses": 3
+}

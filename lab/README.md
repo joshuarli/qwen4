@@ -13,6 +13,11 @@ Run every command below from the repository root. Nothing here changes global Pi
 | `baseline` | Pi `qwen-chat-template` format: thinking on, no effort sent, so Qwen4 renders **high** effort; 2048-token thinking budget |
 | `low` | sends `reasoning_effort: "low"`, which renders "Reasoning effort is set to low." ([evidence](evidence/effort-render.json)) |
 | `low-scout-nothink` | `low`, and scouts run with thinking off |
+| `low-fp16` | `low`, FP16 activations |
+| `low-ple-resident` | `low`, n-gram table kept in memory instead of offloaded to SSD |
+| `low-mtp` | `low`, MTP on |
+| `low-chunked-prefill` | `low`, chunked prefill |
+| `low-decode-priority` | `low`, scheduler gives decode priority over prefill |
 
 **Pinned stack.** Lanes run the Pi release named in `config/pins.json` from `~/.local/share/pi-runtime/releases/`, never the mutable `~/.local/bin/pi`. `start` refuses to run when that Pi or the oMLX checkout does not match the pins.
 
@@ -83,6 +88,12 @@ lab/bin/lab stop
 ```
 
 `benchmark` restarts the server with an empty prefix cache, writes the Pi lane configs, and leaves raw logs in `lab/results/NAME/rep*/c*/`. `analyze` reports each run id separately in `lab/analysis/`. Use a new `NAME`: reusing `primary` overwrites the recorded results. Give each profile its own run id.
+
+## Fast checks
+
+`lab/bin/lab speed --profile PROFILE` measures serving speed alone in about six minutes: prefill, cached follow-up and decode at one and two lanes, from an empty cache. Use it to screen serving settings before spending an agent condition on them. `lab/bin/lab regrade RUN_ID` regrades a run's recorded patches and answers with the current grader. `lab/bin/lab analyze` also reports per-condition token rates from the server log.
+
+Other GPU work, such as a game, cuts decode speed by half or more. Run measurements on an otherwise idle machine.
 
 ## Layout
 
