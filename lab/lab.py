@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from grading import Grader, patch_text, snapshot
+from grading import Grader, git, patch_text, snapshot
 from telemetry import battery_percent, inference_intervals, memory_summary, overlap_seconds
 
 ROOT = Path(__file__).resolve().parent
@@ -896,6 +896,30 @@ def pilot_gates(conditions: dict) -> dict:
     return gates
 
 
+def cmd_regrade(args) -> int:
+    paths = sorted((RESULTS / args.run_id).glob("rep*/c*/results.json"))
+    if not paths:
+        raise UsageError(f"no results for run id {args.run_id!r} under {RESULTS}")
+    for path in paths:
+        summary = read_json(path)
+        for task_id, attempt in sorted(summary["attempts"].items()):
+            outdir = path.parent / "attempts" / task_id
+            cwd = WORK / "regrade" / args.run_id / path.parent.parent.name / path.parent.name / task_id
+            copy_fixture(cwd, task_id)
+            patch = outdir / "patch.diff"
+            if patch.read_text(encoding="utf-8"):
+                try:
+                    git(cwd, "apply", str(patch.resolve()))
+                except subprocess.CalledProcessError as exc:
+                    raise RuntimeError(f"{patch} does not apply to the {task_id} fixture") from exc
+            summary["evaluations"][task_id] = evaluate_task(attempt["task"], cwd, attempt["pi"], outdir / "evaluation")
+        summary["accepted"] = sum(1 for value in summary["evaluations"].values() if value.get("accepted"))
+        summary["verified_tasks_per_hour"] = summary["accepted"] / (summary["batch_elapsed_seconds"] / 3600)
+        write_json(path, summary)
+        print(f"{path.relative_to(RESULTS)}: {summary['accepted']}/{summary['tasks']} accepted")
+    return 0
+
+
 def cmd_analyze(args) -> int:
     rows = []
     summaries = []
@@ -1050,6 +1074,8 @@ COMMANDS = (
              option("--run-id", required=True, help="results directory name; use a new one per profile"), PROFILE)),
     Command("longctx", cmd_longctx, "long-context serving stress probe", "lab longctx --concurrency 2",
             (CONCURRENCY, PROFILE, context_option(49152))),
+    Command("regrade", cmd_regrade, "regrade a run's recorded patches with the current grader and rewrite its results",
+            "lab regrade primary", (option("run_id", help="results directory name"),)),
     Command("analyze", cmd_analyze, "summarize results, one section per run id", "lab analyze"),
     Command("lane", cmd_lane, "run one scout or mechanic in the current directory with the serving profile",
             "lab lane scout Where is X configured? Cite files and lines.",

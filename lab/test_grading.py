@@ -17,6 +17,7 @@ def test_zero_weight_is_rejected():
 
 @pytest.fixture
 def attempt(tmp_path: Path):
+    (tmp_path / "pytest.ini").write_text("[pytest]\naddopts = -p no:pytest_parallel.plugin\n")
     cwd = tmp_path / "work"
     lab.copy_fixture(cwd, "m1-weight-zero")
     return cwd, tmp_path / "attempts" / "m1" / "evaluation"
@@ -128,3 +129,23 @@ def test_an_uncollectable_test_file_adds_no_tests(attempt):
         stream.write(NEW_TEST + "\ndef broken(:\n")
     result = grade(cwd, outdir)
     assert (result["accepted"], result["new_tests"]) == (False, [])
+
+
+def test_regrade_rebuilds_the_attempt_from_its_recorded_patch(attempt, tmp_path, monkeypatch):
+    cwd, _ = attempt
+    fix(cwd)
+    (cwd / "tests/test_weight_zero.py").write_text("from pathlib import Path\n\nimport pytest\n" + NEW_TEST)
+    condition = tmp_path / "results" / "r" / "rep1" / "c2"
+    (condition / "attempts" / "m1-weight-zero").mkdir(parents=True)
+    (condition / "attempts" / "m1-weight-zero" / "patch.diff").write_text(lab.patch_text(cwd))
+    task = next(t for t in lab.tasks_manifest() if t["id"] == "m1-weight-zero")
+    lab.write_json(condition / "results.json", {
+        "tasks": 1, "accepted": 0, "batch_elapsed_seconds": 1800, "verified_tasks_per_hour": 0,
+        "attempts": {"m1-weight-zero": {"task": task, "pi": {"final_text": ""}}},
+        "evaluations": {"m1-weight-zero": {"accepted": False}}})
+    monkeypatch.setattr(lab, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(lab, "WORK", tmp_path / "work-root")
+    assert lab.cmd_regrade(lab.build_parser().parse_args(["regrade", "r"])) == 0
+    summary = lab.read_json(condition / "results.json")
+    assert (summary["accepted"], summary["verified_tasks_per_hour"]) == (1, 2.0)
+    assert summary["evaluations"]["m1-weight-zero"]["new_tests"] == ["tests/test_weight_zero.py::test_zero_weight_is_rejected"]

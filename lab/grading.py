@@ -9,7 +9,8 @@ from pathlib import Path
 
 SOURCE_FILE = "src/pytest_parallel/scheduling.py"
 TEST_FILE = "tests/test_partition.py"
-PYTEST_FLAGS = ("-p", "no:parallel", "-p", "no:cacheprovider")
+# Staged trees sit under lab/; without -c and --rootdir pytest adopts lab/pytest.ini and prefixes node ids with the stage path.
+PYTEST_FLAGS = ("-c", "pyproject.toml", "--rootdir", ".", "-p", "no:parallel", "-p", "no:cacheprovider")
 PASSED, TESTS_FAILED = 0, 1
 CITATION = re.compile(r"((?:src|tests)/[\w./-]*?\.py)(?::(\d+))?")
 
