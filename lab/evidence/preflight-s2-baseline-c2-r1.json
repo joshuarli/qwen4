@@ -1,0 +1,19 @@
+{
+  "adapter": "Wattage = 60W\n Current = 3000mA\n Voltage = 20000mV\n AdapterID = 5765\n Manufacturer = Apple Inc.\n Family Code = 0xe000400a\n Serial String = C0611239FJ2PM0RAY\n Adapter Name = 61W USB-C Power Adapter\n Hardware Version = 1.0\n Firmware Version = 01050029",
+  "checks": {
+    "ac_power": true,
+    "battery_reserve": true,
+    "disk_gt_30gb": true,
+    "server_running": true
+  },
+  "free_gb": 64.76565551757812,
+  "loadavg": [
+    6.0029296875,
+    8.13134765625,
+    7.26904296875
+  ],
+  "ok": true,
+  "power": "Now drawing from 'AC Power'\n -InternalBattery-0 (id=7340131)\t75%; charging; 2:09 remaining present: true",
+  "server_pid": 44959,
+  "swap": "vm.swapusage: total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)"
+}

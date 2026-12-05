@@ -7,7 +7,7 @@ Measured 2026-12-03 and 2026-12-04. 48 scored attempts in the primary comparison
 1. **Was Qwen4 useful on these easy tasks? Yes, with limits.** Serial acceptance was 15/16 and two-lane acceptance 16/16. The tasks are easy: one small repository, and every mechanic task is a planted one-line defect that existing tests already catch. Scouts are slow: the median is over three minutes.
 2. **Were two lanes worthwhile? Yes, for background work.** Verified throughput was 1.44× serial (31.9 against 22.2 tasks/hour) and clears the 1.25× target. Each mechanic takes about twice as long (median 196 s against 88 s). The gain does not extend to large fresh contexts: with 22–27K of new input per request, two lanes were 8% slower than one ([long-context probe](#long-context-stress-probe)).
 3. **Were four lanes worthwhile? No.** Throughput was 1.10× serial and 0.77× two lanes, three attempts timed out, and acceptance fell to 12/16.
-4. **Recommended settings (superseded, see [Follow-up](#follow-up-pinned-stack-effort-and-serving-settings)):** `mlx-community/Qwen4-35B-A3B-oQ4e-mtp`, thinking `low` (2048-token budget; Pi sent no effort, so the model actually ran at **high** effort), MTP **off**, **two lanes**, **32K context per lane**, 8K output limit. Run one lane when you are waiting on a single mechanic.
+4. **Recommended settings:** profile `low` on the pinned stack: native low effort, BF16 activations, two lanes, 32K context per lane ([Follow-up](#follow-up-pinned-stack-effort-and-serving-settings)). Superseded original: `mlx-community/Qwen4-35B-A3B-oQ4e-mtp`, thinking `low` (2048-token budget; Pi sent no effort, so the model actually ran at **high** effort), MTP **off**, **two lanes**, **32K context per lane**, 8K output limit. Run one lane when you are waiting on a single mechanic.
 5. **Limiting factor:** the one GPU. Median decode speed per request was about 53 tok/s with one lane, 30 with two and 14 with four. Memory was not the limit. On this setup power is a second limit: the 30 W adapter cannot sustain the load.
 
 **No configuration met the two-minute median scout target.** Treat scouts as background work at any concurrency.
@@ -33,7 +33,45 @@ Measured 2026-12-04 on a new stack: oMLX `main` at `020e17c` with [jundot/omlx#5
 
 - **Prefill is the two-lane bottleneck.** While one lane prefills a fresh prompt, the other decodes at 10–13 tok/s. Cached follow-ups return their first token in about 1.5 s.
 - **Only FP16 activations helped.** The server log confirms the recast (`activation dtype: bfloat16 -> float16 (2071 tensors)`). The other settings fall within the run-to-run spread. The first `low` run decoded the 28K requests at only 24–26 tok/s; the second, like every other profile, reached about 47.
-- **FP16 quality is unresolved.** One two-lane agent run with `low-fp16` accepted 6/8. All four mechanics passed, faster than under `low` (108–138 s against 127–245 s). Two scouts failed. s1 omitted a required test file and gave line numbers off by 9–14. s2 reached the 20-turn limit. One run cannot separate noise from damage. A matched `low` and `low-fp16` pair was stopped when the GPU was taken by other work (decode fell to 8–18 tok/s), and its partial results were deleted.
+- **FP16 does not pay off in agent work; keep BF16.** See [FP16 matched pair](#fp16-matched-pair).
+
+### FP16 matched pair
+
+Measured 2026-12-05 on an idle machine, charged, in High Power mode: `low` and then `low-fp16`, two lanes each, from an empty cache (`results/s2-low/rep1`, `results/s2-low-fp16/rep2`).
+
+| | `low` | `low-fp16` |
+| --- | --- | --- |
+| Accepted (automatic grader) | 8/8 | 8/8 |
+| Batch time (s) | 616 | 617 |
+| Accepted tasks/hour | 46.7 | 46.6 |
+| Mechanic times (s) | 81–135 | 106–144 |
+| Scout times (s) | 141–269 | 99–183 |
+| Generated tokens | 18.4K | 21.5K |
+| Median decode per request (tok/s) | 28.3 | 30.2 |
+| Median first token (s) | 3.8 | 2.5 |
+
+FP16's faster prefill shortens first tokens, but FP16 also generated 17% more tokens, and the batch finished in the same time. The two runs agree on acceptance, so no reverse-order pair was run.
+
+**Scout rubric.** Scout answers were graded by hand against `tasks/scout-rubric.json`. An answer fails if it omits a required claim, states a listed wrong claim, or contradicts the source.
+
+| Run | s1 | s2 | s3 | s4 | Words |
+| --- | --- | --- | --- | --- | --- |
+| High effort (`s2-before-high-power/s2-baseline`) | pass | pass | pass | pass | 779–897 |
+| `low` (`s2-before-high-power/s2-low` rep 1) | pass | pass | pass | pass | 529–711 |
+| `low` (matched pair) | pass | pass | pass | pass | 601–804 |
+| `low-fp16` (`s2-low-fp16` rep 1) | fail | fail | pass | pass | 642–794 |
+| `low-fp16` (matched pair) | fail | pass | pass | pass | 572–841 |
+
+- FP16 rep 1, s1: line numbers off by 9 to 60 (`_build_plan` given as about 155; it is at 216). It also leaves out that `pytest_runtestloop` hands control back to pytest's serial loop when the job count is 0 or less.
+- FP16 rep 1, s2: no answer; it reached the 20-turn limit.
+- FP16 matched pair, s1: leaves out the job count of 0 or less, the fourth condition for returning to the serial loop. Both `low` s1 answers state it.
+- Every answer, at every setting, is 2–4 times the 200–350-word target, and repeats its body in a closing `FINAL ANSWER` section.
+
+FP16 failed 3 of 8 scouts on the rubric; `low` failed none. Some FP16 misses are narrow, and two runs per profile is a small sample. With no throughput gain, that still decides it.
+
+**Earlier contended pair.** A pair run on 2026-12-04 from 21:33 ran beside other GPU work: the load average was 15, and its batches took 2.2× (`low`) and 2.7× (`low-fp16`) as long as the matched pair. `low` accepted 7/8 and `low-fp16` 5/8, both with m2 at the time or turn limit. Those results are in `results-superseded/s2-pair-contended/` and are not used.
+
+**Primary sweep regraded.** `lab regrade primary` with the current grader leaves every one of the 48 accept-or-reject decisions unchanged, so the primary table stands.
 
 Open steps are in [TODO.md](../TODO.md).
 
